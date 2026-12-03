@@ -13,9 +13,8 @@ Live site: <https://haydenterjeson99.github.io/startup-radar/>
 
 I work in revenue operations, and I'm looking for my next role at a hard-tech
 startup. Checking about 30 job boards and a couple dozen trade publications by
-hand every morning was slow. The radar does that reading overnight, and the
-brief shows only what is new since the last one, so it takes a few minutes to
-read.
+hand was slow. The radar does that reading overnight, and the brief shows only
+what is new since the last one.
 
 A second, private part of the same worker watches the job boards of every
 company in my Notion job database and adds matching roles to it. Claude Code
