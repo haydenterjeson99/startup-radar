@@ -143,6 +143,22 @@ CREATE TABLE IF NOT EXISTS monitor_roles (
 );
 CREATE INDEX IF NOT EXISTS monitor_roles_company ON monitor_roles(company_id);
 CREATE INDEX IF NOT EXISTS monitor_roles_board   ON monitor_roles(board);
+CREATE TABLE IF NOT EXISTS monitor_shadow (   -- shadow test from 2026-12-03: what the wide filter would add
+  key          TEXT PRIMARY KEY,        -- posting key, as monitor_roles
+  company_id   TEXT,
+  company      TEXT,
+  board        TEXT,
+  title        TEXT,
+  url          TEXT,
+  work_loc     TEXT,
+  level        TEXT,
+  reason       TEXT,                    -- wide: passes the wide filter, not the title filter; excluded: dropped by WIDE_EXCLUDE at an Experience fit company
+  title_mode   TEXT,                    -- the company's Title Filter when seen
+  text         TEXT,                    -- posting text (20k chars for wide, 3k for excluded)
+  first_seen   TEXT,                    -- YYYY-MM-DD
+  last_seen    INTEGER,
+  verdict      TEXT                     -- Claude's review: Perfect | Strong | Stretch | Skip
+);
 CREATE TABLE IF NOT EXISTS monitor_queue (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   kind        TEXT NOT NULL,            -- create | role | company

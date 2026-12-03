@@ -15,6 +15,10 @@
                Dover, Comeet); every check queues Notion writes
      write   drain the Notion write queue (carries over nightly)
 
+   Shadow test (from 2026-12-03): Notion gets title-filter matches only.
+   Postings only the experience fit filter passes go to monitor_shadow
+   for Claude's review (see EF_TO_NOTION and shadowReason).
+
    Company sourcing: the "Company sourcing" cloud routine adds
    company rows with Monitor Status = Suggested. Hayden approves one
    by setting it to Watching, or passes with Not interested. The
@@ -60,7 +64,7 @@ export const WIDE_EXCLUDE = new RegExp([
   // engineering, science and technical program work
   String.raw`engineer(ing)?|developer|software|hardware|firmware|scientist|chemist|annotat\w*|label(l)?ing|image(ry)? analyst|solutions consultant|physicist|machine learning|\bml\b|\bai\b researcher|data (analyst|scientist)|technical program|tech lead|full stack|research associate|design|designer|drafter|architect|cad\b|mechanical|electrical|electronics|power electronics|controls|spacecraft|avionics|propulsion|harness\w*|epitaxy|structures?|\brf\b|gpu`,
   // trades, plant, field and lab crews
-  String.raw`technician|technologist|machinist|machine shop|mechanic|electrician|welder|assembler|fabricat\w*|manufactur\w*|production|warehouse|driver|pilot|installer|operator|field service|repair|returns|lab|quality|\bqa\b|test|safety|ehs|hygien\w*|radiation|licensing|survey\w*|construction|converting|project (manager|delivery|scheduler|engineer)|scheduler|capital projects`,
+  String.raw`technician|technologist|machinist|machine shop|mechanic|electrician|welder|assembler|fabricat\w*|manufactur\w*|production|warehouse|driver|pilot|installer|operator|field service|repair|returns|lab|quality|\bqa\b|test|safety|ehs|hygien\w*|radiation|licensing|survey\w*|construction|converting|capital projects`,
   // supply chain and purchasing
   String.raw`supply|sourcing|procurement|purchasing|buyer|commodity|materials?|inventory|logistics|planner`,
   // finance, legal, people, IT and security
@@ -73,6 +77,23 @@ export const WIDE_EXCLUDE = new RegExp([
   String.raw`assistant|receptionist|office manager|facilities|help ?desk|general (application|interest)|talent (pipeline|network|community)|expression of interest|open (call|application)|professionals|opportunit\w*|see a job|early career|new grad`,
 ].map(x => `(?:${x})`).join('|').replace(/^/, '\\b(?:').concat(')\\b'), 'i');
 export const widePasses = t => !ROLE_EXCLUDE.test(t) && !WIDE_EXCLUDE.test(t);
+
+/* Shadow test, from 2026-12-03 (Hayden: test experience fit against the
+   title filter without crowding the board). Experience fit roles that
+   reached Notion on 2026-12-02 were 64 passes out of 65, so Notion gets
+   title-filter matches only, at every company. Every posting the wide
+   filter would add goes to monitor_shadow instead ('wide'), and at
+   Experience fit companies so does every posting the exclusion list
+   dropped in a location he takes ('excluded'). Claude reviews the table
+   and reports what the title filter misses. Set EF_TO_NOTION back to
+   true only if Hayden decides wide matches should reach the board. */
+export const EF_TO_NOTION = false;
+export function shadowReason(p, efCompany) {
+  if (judge(p, { wide: true }).keep) return 'wide';
+  if (!efCompany || ROLE_EXCLUDE.test(p.title || '') || !WIDE_EXCLUDE.test(p.title || '')) return null;
+  // Same posting with a target title: does its location pass?
+  return judge({ ...p, title: 'Revenue Operations Manager' }).keep ? 'excluded' : null;
+}
 
 /* A near miss: a revenue/sales/GTM word next to an ops/systems word. */
 const NEAR = /\b(revenue|sales|gtm|go[- ]to[- ]market|commercial|deal|growth|marketing|customer|partner|pricing|monetization|business)\b.*\b(operations|ops|systems|strategy|enablement|planning|programs|analytics)\b|\b(operations|ops|systems|strategy|enablement|planning)\b.*\b(revenue|sales|gtm|commercial|business)\b|\b(salesforce|crm|hubspot|cpq)\b/i;
@@ -371,8 +392,13 @@ export async function checkBoards(env, boards, { dryRun = false } = {}) {
   const now = Date.now(), day = today();
   const out = { checked: 0, failed: [], matches: [], nearMisses: [], newRoles: 0, closed: 0 };
   const isWide = b => b.title_mode === EXPERIENCE_FIT;
-  const results = await Promise.allSettled(boards.map(b => fetchJobs(b.ats, b.slug, { details: true, keep: isWide(b) ? (t => titlePasses(t) || widePasses(t)) : titlePasses })));
+  // Light boards return every posting's text in one request, so the shadow
+  // test reads them wide at no cost. Heavy boards spend a request per
+  // posting detail, so they keep to titles that pass the title filter.
+  const results = await Promise.allSettled(boards.map(b => fetchJobs(b.ats, b.slug, { details: true, keep: HEAVY_ATS.has(b.ats) ? titlePasses : (t => titlePasses(t) || widePasses(t)) })));
   const stmts = [];
+  const shadowNow = Date.now(), shadowDay = today();
+  out.shadow = 0;
   // One read of the (small) roles table instead of queries per board:
   // the free plan also caps D1 queries per invocation.
   const known = dryRun ? [] : await all(env, 'SELECT * FROM monitor_roles');
@@ -397,12 +423,29 @@ export async function checkBoards(env, boards, { dryRun = false } = {}) {
     const posts = r.value;
     const seen = new Set();
 
-    const wide = isWide(b);
+    const wide = EF_TO_NOTION && isWide(b);
+    const shadowSeen = new Set();
     if (!b.clippedOnly) for (const p of posts) {
       const j = judge(p, { wide });
       const url = cleanUrl(b.ats, b.slug, p);
       const row = { company: b.name, title: p.title, location: p.location, level: j.level, workLoc: j.workLoc, url };
-      if (!j.keep) { if (j.why) out.nearMisses.push({ ...row, why: j.why }); continue; }
+      if (!j.keep) {
+        if (j.why) out.nearMisses.push({ ...row, why: j.why });
+        const reason = dryRun ? null : shadowReason(p, isWide(b));
+        const key = roleKey(url);
+        if (reason && !shadowSeen.has(key)) {
+          shadowSeen.add(key);
+          const jw = judge(p, { wide: true });
+          stmts.push(env.DB.prepare(
+            `INSERT INTO monitor_shadow (key,company_id,company,board,title,url,work_loc,level,reason,title_mode,text,first_seen,last_seen)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+             ON CONFLICT(key) DO UPDATE SET last_seen=excluded.last_seen, reason=excluded.reason, title_mode=excluded.title_mode`
+          ).bind(key, b.page_id || null, b.name || board, board, p.title.trim(), url, jw.workLoc, jw.level, reason, b.title_mode || 'title',
+            (p.text || '').slice(0, reason === 'wide' ? 20000 : 3000), shadowDay, shadowNow));
+          out.shadow++;
+        }
+        continue;
+      }
       out.matches.push(row);
       seen.add(roleKey(url));
     }
@@ -465,7 +508,7 @@ export async function stageCheck(env, slice) {
   const r = await checkBoards(env, boards);
   // After the last slice (E, the heavy boards), queue each company's nightly summary.
   if (boards.last) await queueCompanyRollups(env);
-  return { slice, boards: boards.length, unread: boards.unread, checked: r.checked, newRoles: r.newRoles, closed: r.closed, matches: r.matches.length, failed: r.failed };
+  return { slice, boards: boards.length, unread: boards.unread, checked: r.checked, newRoles: r.newRoles, closed: r.closed, matches: r.matches.length, shadow: r.shadow, failed: r.failed };
 }
 
 /** Last Checked, Fit Roles Open, Latest Match, New Role Date and
