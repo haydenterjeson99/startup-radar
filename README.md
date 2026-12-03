@@ -1,10 +1,31 @@
 # Startup Radar
 
-Competitive and job-search intelligence on the startup environment, with a
-Bay Area focus on three sectors: **EO & geospatial**, **drones, autonomy &
-defense**, and **climate & risk sensing**.
+A news, jobs and funding tracker for startups in three sectors I follow: Earth
+observation and geospatial, drones and defense, and climate and risk sensing,
+with a Bay Area focus. A Cloudflare Worker reads the sources every night and
+writes a short brief of what changed since the day before.
 
-Live: <https://haydenterjeson99.github.io/startup-radar/>
+Live site: <https://haydenterjeson99.github.io/startup-radar/>
+
+![The morning brief](docs/brief.png)
+
+## Why I built it
+
+I work in revenue operations, and I'm looking for my next role at a hard-tech
+startup. Checking about 30 job boards and a couple dozen trade publications by
+hand every morning was slow. The radar does that reading overnight, and the
+brief shows only what is new since the last one, so it takes a few minutes to
+read.
+
+A second, private part of the same worker watches the job boards of every
+company in my Notion job database and adds matching roles to it. Claude Code
+routines then score each new role against my experience and email me one
+digest a day.
+
+I built it with Claude Code. Stack: a Cloudflare Worker on staged crons, D1
+(SQLite), the Notion API, public job board APIs (Greenhouse, Lever, Ashby,
+Workable, Workday and a few others), and a single `index.html` on GitHub Pages
+with no build step.
 
 ## Four views
 
@@ -22,13 +43,13 @@ index.html ── GitHub Pages, no build step
    │
    └── everything ────► startup-intel.haydenmterjeson.workers.dev
                           │
-                          ├── cron "*/5 9 * * *" — one stage per firing:
+                          ├── cron "*/5 9 * * *", one stage per firing:
                           │     09:00 feeds A    publisher RSS + search
                           │     09:05 feeds B    publisher RSS + search + watchlist names
                           │     09:10 jobs       watchlist job boards (Greenhouse/Lever/Ashby/Workable)
                           │     09:15 events     Luma (SF) + sector calendars
                           │     09:20 yc         YC directory → landscape; brief on weekdays
-                          ├── cron "*/5 8-9" + "0-30/5 10" — private job monitor:
+                          ├── cron "*/5 8-9" + "0-30/5 10", private job monitor:
                           │     08:30 sync       read the Notion job database
                           │     08:35–09:35      eight board checks, up to 40 one-request boards each (320)
                           │     09:40–09:45      heavy boards: Workday, Gem, Rippling, Dover, Comeet (2 x 12)
@@ -38,10 +59,6 @@ index.html ── GitHub Pages, no build step
                           └── D1: startup-intel
 ```
 
-The page no longer uses the shared `nsl-proxy` worker at all — feeds, dismiss
-sync and the reader proxy all live on `startup-intel`, so the NSL work app is
-untouched by anything here.
-
 Stages are split because the Workers free plan allows 50 outbound requests per
 invocation. Each stage stays under that; `/api/sources` shows what each stage
 did last night, including any source that failed.
@@ -50,13 +67,13 @@ did last night, including any source that failed.
 
 All in `worker/src/sources.js`.
 
-- **Tier 1 — publisher feeds** (the backbone): TechCrunch (startups, venture,
+- **Tier 1, publisher feeds** (the backbone): TechCrunch (startups, venture,
   space, climate, robotics), Crunchbase News, SF Standard, GeoConnexion,
   GIM International, Spatial Source, Via Satellite, Payload, SpaceNews,
   Canary Media, Latitude Media, CTVC, Trellis, Construction Dive, Utility Dive,
   DroneLife, sUAS News, DroneXL, The Robot Report, Breaking Defense,
   Defense One, DefenseScoop, Defense News, Insurance Journal, Artemis.
-- **Tier 2 — keyword search** (safety net): a few tight Google/Bing News
+- **Tier 2, keyword search** (safety net): a few tight Google/Bing News
   queries, plus one sweep for every watchlist company name. Labelled
   "via search" on the site and ranked below tier 1 in the brief.
 - **Jobs**: each watchlist company's public job board API. Kept: RevOps/GTM
@@ -74,13 +91,13 @@ All in `worker/src/sources.js`.
 3. Funding / M&A in the three sectors (Bay Area first)
 4. Top sector stories from tier-1 publishers
 5. Newly listed Bay Area events
-6. YC landscape — only when a share moved ≥1.5pp since it last appeared
+6. YC landscape, only when a share moved ≥1.5pp since it last appeared
 7. New YC companies in the three sectors
 
 Every item shown is written to the `sent` table and is never eligible again.
 Brief builds only on weekdays (the email only goes Mon–Fri), so Monday's
 covers the weekend. A quiet day gives a short brief, not padding. Selection is
-fixed rules — nothing is model-written.
+fixed rules, nothing is model-written.
 
 `/api/brief/preview` shows what the next brief would contain right now,
 without marking anything as sent.
@@ -128,7 +145,7 @@ matching roles to it. It shares the worker and the board readers
   fails 3 nights running is switched to a manual check.
 - A separate scheduled Claude task scores fit in Notion; the worker never
   writes those fields.
-- **Sector.** Hayden sets Sector (Geospatial or Hard tech) on company rows.
+- **Sector.** I set Sector (Geospatial or Hard tech) on company rows.
   The nightly sync copies it to that company's role rows (by company_id, else
   the name after " @ "), and new roles get it when created. A blank company
   Sector never clears a role's. The Notion view "Geospatial & Hard Tech"
@@ -146,8 +163,8 @@ matching roles to it. It shares the worker and the board readers
 - **Company sourcing.** The "Company sourcing" cloud routine (prompt in the
   private `job-search` repo, `routines/company-sourcing.md`) reads
   `/api/watch` suggestions, `/api/bayarea` funding and the web, and adds
-  candidates to the Job Database with Monitor Status = Suggested. Hayden
-  sets Watching (yes) or Not interested (no). The monitor never reads a
+  candidates to the Job Database with Monitor Status = Suggested. I set
+  Watching (yes) or Not interested (no). The monitor never reads a
   board for, or rewrites the status of, a Suggested or Not interested row.
   On the next sync an approved row has its board detected and joins the
   Radar watchlist (starred, origin `sourcing`); Not interested also
@@ -171,7 +188,7 @@ Secrets: `NOTION_TOKEN` (Notion connection) and `JOB_DS_ID` (data source).
 | `GET /api/refresh?stage=feedsA\|feedsB\|jobs\|events\|yc\|brief` | run a stage now (needs `X-Radar-Key`) |
 | `GET /api/monitor?action=status\|companies\|roles\|queue\|dryrun\|stage` | private job monitor (needs `X-Radar-Key`) |
 | `GET/POST /api/status` | run status of the job-search cloud routines (POST one line per run, counts only) plus every stage, read by the morning digest |
-| `GET /?url=…` | CORS proxy for the reader |
+| `GET /?url=…` | reader fallback; only fetches links already in `articles` |
 | `GET /health` | liveness |
 
 ## Deploying
@@ -191,10 +208,9 @@ then `npx wrangler d1 execute startup-intel --local --file=schema.sql` and
 
 ## Morning email
 
-A task in the **Claude app's Scheduled tasks** (not Claude Code's) emails the
-brief on weekday mornings. Its prompt is in `morning-brief-prompt.md`. It only
-renders `/api/brief` and adds nothing of its own, so the email can't drift from
-the site.
+The "Morning digest" cloud routine (prompt in the private `job-search` repo)
+renders `/api/brief` into the daily email and adds nothing of its own, so the
+email can't drift from the site.
 
 ## Landscape (YC)
 

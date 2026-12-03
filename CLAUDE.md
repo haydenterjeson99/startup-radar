@@ -9,5 +9,5 @@ Startup and job-search intelligence (Bay Area; EO/geospatial, drones/defense, cl
 - Secrets: `wrangler secret put` (NOTION_TOKEN, ROUTINE_ID, ROUTINE_TOKEN, …) and `worker/.dev.vars` — never in git. `monitor-private/` is gitignored.
 - Routine status: every job-search cloud routine POSTs one line per run to `/api/status` (counts only, known names in `ROUTINES` in `index.js`); the "Morning digest" routine reads it.
 - Company sourcing: cloud routine "Company sourcing" (prompt `job-search/routines/company-sourcing.md`) adds Suggested rows to the Job Database; `monitor.js` HOLD statuses, approvals and the watchlist → Job Database link.
-- Related: skill `~/.claude/skills/add-job-company`, scheduled task `startup-radar-morning-brief`, `morning-brief-prompt.md`.
+- Related: skill `~/.claude/skills/add-job-company`, cloud routine "Morning digest" (`job-search/routines/morning-digest.md`) emails the brief.
 - Branches: `wip/prepare-to-apply` (snapshot of in-progress work), `archive/desktop-draft-2026-08` (old draft copy, reference only).
