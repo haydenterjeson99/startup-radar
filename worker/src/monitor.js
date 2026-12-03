@@ -56,7 +56,22 @@ export const titlePasses = t => (ROLE_CORE.test(t) || ROLE_EXTRA.test(t)) && !RO
    legal, people, clinical, direct selling, interns, coordinators, open
    applications). Fit scoring then judges the posting against job-search qa/. */
 export const EXPERIENCE_FIT = 'Experience fit';
-export const WIDE_EXCLUDE = /\b(engineer(ing)?|developer|scientist|chemist|physicist|technician|technologist|machinist|mechanic|electrician|welder|assembler|fabricat\w*|manufactur\w*|production|warehouse|driver|pilot|installer|operator|drafter|designer|architect|lab|quality|qa|test|safety|ehs|radiation|nurse|clinical|medical|pharmacist|physician|account executive|account manager|sales development|bdr|sdr|sales representative|general (application|interest)|talent (pipeline|network|community)|expression of interest|open (call|application)|people operations|human resources|benefits|office manager|executive assistant|receptionist|facilities|it support|help ?desk|controller|treasury|actuar\w*)\b/i;
+export const WIDE_EXCLUDE = new RegExp([
+  // engineering, science and technical program work
+  String.raw`engineer(ing)?|developer|software|hardware|firmware|scientist|chemist|physicist|machine learning|\bml\b|\bai\b researcher|data (analyst|scientist)|technical program|tech lead|full stack|research associate|design|designer|drafter|architect|cad\b|mechanical|electrical|electronics|power electronics|controls|spacecraft|avionics|propulsion|harness\w*|epitaxy|structures?|\brf\b|gpu`,
+  // trades, plant, field and lab crews
+  String.raw`technician|technologist|machinist|machine shop|mechanic|electrician|welder|assembler|fabricat\w*|manufactur\w*|production|warehouse|driver|pilot|installer|operator|field service|repair|returns|lab|quality|\bqa\b|test|safety|ehs|hygien\w*|radiation|licensing`,
+  // supply chain and purchasing
+  String.raw`supply|sourcing|procurement|purchasing|buyer|commodity|materials?|inventory|logistics|planner`,
+  // finance, legal, people, IT and security
+  String.raw`controller|treasury|actuar\w*|financial|finance|audit|attorney|lawyer|people|human resources|benefits|compensation|employee relations|\bit\b|security|cybersecurity|trade compliance|jira|erp|systems administrator|system administrator|real estate`,
+  // marketing, product and communications
+  String.raw`marketing|marketer|communications|social media|video|creative|product manag\w*|product management`,
+  // direct selling (C99) and clinical
+  String.raw`account executive|account manager|account director|sales development|\bbdr\b|\bsdr\b|sales representative|business development representative|commercial sales|global sales|sales director|director of sales|head of sales|territory|nurse|clinical|medical|pharmacist|physician`,
+  // assistants, early career and open applications
+  String.raw`assistant|receptionist|office manager|facilities|help ?desk|general (application|interest)|talent (pipeline|network|community)|expression of interest|open (call|application)|professionals|opportunit\w*|see a job|early career|new grad`,
+].map(x => `(?:${x})`).join('|').replace(/^/, '\\b(?:').concat(')\\b'), 'i');
 export const widePasses = t => !ROLE_EXCLUDE.test(t) && !WIDE_EXCLUDE.test(t);
 
 /* A near miss: a revenue/sales/GTM word next to an ops/systems word. */
@@ -391,9 +406,11 @@ export async function checkBoards(env, boards, { dryRun = false } = {}) {
 
     // New and returning roles.
     const existing = byKey;
+    const done = new Set();   // a board can list one posting twice (one per location)
     for (const p of posts) {
       const url = cleanUrl(b.ats, b.slug, p), key = roleKey(url);
-      if (!seen.has(key)) continue;
+      if (!seen.has(key) || done.has(key)) continue;
+      done.add(key);
       const e = existing[key], j = judge(p, { wide });
       if (!e) {
         stmts.push(env.DB.prepare(
