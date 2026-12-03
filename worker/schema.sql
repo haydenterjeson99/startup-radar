@@ -193,3 +193,23 @@ CREATE TABLE IF NOT EXISTS org_daily (
 CREATE TABLE IF NOT EXISTS suggestions (
   org_id TEXT PRIMARY KEY, reasons TEXT, score REAL, status TEXT NOT NULL DEFAULT 'open',
   first_seen INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+
+-- Role sourcing (src/sourcing.js). Also created at runtime by ensureSourcingSchema.
+CREATE TABLE IF NOT EXISTS sourcing_boards (   -- boards of companies with no Job Database row, posted by the routine
+  ats TEXT NOT NULL, slug TEXT NOT NULL, company TEXT NOT NULL, added TEXT, origin TEXT,
+  misses INTEGER DEFAULT 0, last_ok TEXT, last_fail TEXT, last_count INTEGER, updated_at INTEGER,
+  PRIMARY KEY (ats, slug)
+);
+CREATE TABLE IF NOT EXISTS sourcing_candidates (   -- postings that passed every filter; status new | approved | rejected
+  key TEXT PRIMARY KEY, url TEXT NOT NULL, title TEXT NOT NULL, company TEXT NOT NULL, listed_as TEXT,
+  ats TEXT NOT NULL, slug TEXT NOT NULL, location TEXT, remote INTEGER DEFAULT 0, work_loc TEXT, level TEXT,
+  comp_min INTEGER, comp_max INTEGER, comp_basis TEXT, comp_from TEXT, posted TEXT, excerpt TEXT, text TEXT,
+  first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new',
+  page_id TEXT, decided_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_sourcing_cand_seen ON sourcing_candidates(status, first_seen);
+CREATE TABLE IF NOT EXISTS sourcing_roles (   -- Job Database rows checked for "Found ... by role sourcing"; ours = 1 when made by this flow
+  page_id TEXT PRIMARY KEY, key TEXT, url TEXT, board TEXT, name TEXT, ours INTEGER NOT NULL DEFAULT 1,
+  status TEXT, created TEXT, last_seen TEXT, missed INTEGER DEFAULT 0, closed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_sourcing_roles_key ON sourcing_roles(key);
