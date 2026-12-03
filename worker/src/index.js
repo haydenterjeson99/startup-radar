@@ -23,6 +23,7 @@ import { SEED, sniffAts, fetchJobs, mentionMatchers } from './watchlist.js';
 import { FEED_TABS, SECTORS, ROLE_CORE, classifyLocation } from './sources.js';
 import { monitorRoute, runMonitorStage, followToNotion } from './monitor.js';
 import { runPrepareQueue, PREP_CRON } from './prepare.js';
+import { runSourcingStage, sourcingSlice, sourcingClose, putBoards, listBoards, listCandidates, approve, jobIndex, SLICES } from './sourcing.js';
 import { runIntel, watchView, companyView, dealsByArticle, backfillCompany, ensureIntelSchema, slugify } from './intel.js';
 
 const BATCH_ORDER = [
@@ -37,7 +38,7 @@ const ROUTINES = new Set(['Careers page check', 'Learn from decisions', 'Job fit
 const CORS = {
   'Access-Control-Allow-Origin':  '*',
   'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, X-Radar-Key',
+  'Access-Control-Allow-Headers': 'Content-Type, X-Radar-Key, Authorization',
 };
 const json = (obj, status = 200, extra = {}) => new Response(JSON.stringify(obj), {
   status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS, ...extra },
@@ -158,6 +159,16 @@ const MONITOR_BY_MINUTE = {
   10: { 0: 'monitorWrite', 5: 'monitorWrite', 10: 'monitorWrite', 15: 'monitorWrite', 20: 'monitorWrite', 25: 'monitorWrite', 30: 'monitorWrite' },
 };
 
+/* Role sourcing (sourcing.js): seventeen read slices 07:00–08:20 UTC,
+   then closing at 08:25, all before the monitor's 08:30 sync. The
+   "Role sourcing" routine reads the candidates at 10:35. */
+const SOURCING_BY_MINUTE = {};
+for (let i = 0; i < SLICES; i++) {
+  const t = 7 * 60 + i * 5;
+  (SOURCING_BY_MINUTE[Math.floor(t / 60)] ||= {})[t % 60] = `sourcingRead${i}`;
+}
+SOURCING_BY_MINUTE[8][25] = 'sourcingClose';
+
 /* Manual monitor run: the whole nightly pipeline on demand. Set it off
    with D1 (no passphrase needed):
      INSERT INTO meta (key,value) VALUES ('monitor:manual','{"step":0}')
@@ -191,6 +202,14 @@ async function manualMonitorStep(env) {
 
 function authorised(req, env) {
   return !!env.RADAR_KEY && req.headers.get('X-Radar-Key') === env.RADAR_KEY;
+}
+
+/* Role sourcing routes also take the routine's own token, so the cloud
+   routine never holds the site passphrase: Authorization: Bearer <SOURCING_KEY>. */
+function sourcingAuthorised(req, env) {
+  if (authorised(req, env)) return true;
+  const h = req.headers.get('Authorization') || '';
+  return !!env.SOURCING_KEY && h === `Bearer ${env.SOURCING_KEY}`;
 }
 
 /* ---------- read models for the site ---------- */
@@ -327,6 +346,12 @@ export default {
     const d = new Date(event.scheduledTime);
     if (d.getUTCHours() === INTEL_AT.hour && d.getUTCMinutes() === INTEL_AT.minute) {
       ctx.waitUntil(runStage(env, 'intel').then(r => { if (!r.ok) console.error('intel failed', r.error); }));
+      return;
+    }
+    const src = SOURCING_BY_MINUTE[d.getUTCHours()]?.[d.getUTCMinutes()];
+    if (src) {
+      if (env.MONITOR_ENABLED !== 'all') return;
+      ctx.waitUntil(runSourcingStage(env, src).catch(e => console.error('sourcing stage failed', src, e.message)));
       return;
     }
     const mon = MONITOR_BY_MINUTE[d.getUTCHours()]?.[d.getUTCMinutes()];
@@ -502,7 +527,8 @@ export default {
             const name = r.key.replace(/^stage:|^monitor:/, '');
             const failed = Array.isArray(v.failed) ? v.failed.length : Array.isArray(v.report) ? v.report.filter(x => x.ok === false).length : 0;
             out.stages[name] = { ok: v.ok !== false, at: v.at, error: v.error, failed,
-              newRoles: v.newRoles, closed: v.closed, boards: v.boards, written: v.written, queueLeft: v.queueLeft, stored: v.stored };
+              newRoles: v.newRoles, closed: v.closed, boards: v.boards, written: v.written, queueLeft: v.queueLeft, stored: v.stored,
+              postings: v.postings, passed: v.passed, adopted: v.adopted, unread: v.unread };
           }
           return json(out, 200, { 'Cache-Control': 'no-store' });
         }
@@ -511,6 +537,40 @@ export default {
           // Private job monitor. Every action needs the key.
           if (!authorised(req, env)) return json({ error: 'needs passphrase (X-Radar-Key header)' }, 401);
           return json(await monitorRoute(env, url, req), 200, { 'Cache-Control': 'no-store' });
+
+        /* Role sourcing (sourcing.js) and the Job Database index. Keyed:
+           X-Radar-Key, or Authorization: Bearer <SOURCING_KEY>. */
+        case '/api/jobindex':
+        case '/api/sourcing/boards':
+        case '/api/sourcing/candidates':
+        case '/api/sourcing/approve':
+        case '/api/sourcing/run': {
+          if (!sourcingAuthorised(req, env)) return json({ error: 'needs Authorization: Bearer <SOURCING_KEY> (or X-Radar-Key)' }, 401);
+          const nostore = { 'Cache-Control': 'no-store' };
+          const p = url.pathname;
+          if (p === '/api/jobindex') {
+            const idx = await jobIndex(env);
+            return json({ at: idx.at, partial: !!idx.partial, count: idx.rows.length, rows: idx.rows }, 200, nostore);
+          }
+          if (p === '/api/sourcing/boards') {
+            if (req.method === 'GET') return json(await listBoards(env), 200, nostore);
+            if (req.method !== 'POST') return json({ error: 'GET or POST' }, 405);
+            const r = await putBoards(env, await req.json().catch(() => null));
+            return json(r, r.error ? 400 : 200);
+          }
+          if (p === '/api/sourcing/candidates') return json(await listCandidates(env, { days: Math.min(+url.searchParams.get('days') || 0, 30) }), 200, nostore);
+          if (p === '/api/sourcing/approve') {
+            if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
+            const r = await approve(env, await req.json().catch(() => null));
+            return json(r, r.error ? 400 : 200);
+          }
+          // Manual run, for testing: ?slice=N (0-16) or ?stage=close; &dry=1 writes nothing.
+          const dry = url.searchParams.get('dry') === '1';
+          if (url.searchParams.get('stage') === 'close') return json(dry ? await sourcingClose(env, { dryRun: true }) : await runSourcingStage(env, 'sourcingClose'), 200, nostore);
+          const slice = +url.searchParams.get('slice') || 0;
+          if (dry) return json(await sourcingSlice(env, slice, { dryRun: true }), 200, nostore);
+          return json(await runSourcingStage(env, `sourcingRead${slice}`), 200, nostore);
+        }
 
         case '/health':
           return json({ ok: true, service: 'startup-intel', version: 2 });

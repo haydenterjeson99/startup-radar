@@ -29,6 +29,7 @@
 import { notion, queryAll, prop, put, textToBlocks, pageText } from './notion.js';
 import { fetchJobs, sniffAts, detectAts, htmlToText, annual, HEAVY_ATS, postingText } from './watchlist.js';
 import { ROLE_CORE, ROLE_EXCLUDE, classifyLocation } from './sources.js';
+import { storeJobIndex } from './sourcing.js';
 
 const DAY = 24 * 3600 * 1000;
 const PER_CHECK = 40;          // boards per check stage (free plan: 50 requests)
@@ -193,6 +194,7 @@ export async function readJobDb(env, budget) {
       position: prop.formula(p.Position),
       url: prop.url(p.URL),
       monitorStatus: prop.select(p['Monitor Status']),
+      myStatus: prop.select(p['My Status']) || p['My Status']?.status?.name || null,
       roleStatus: prop.select(p['Role Status']),
       fit: prop.select(p.Fit),
       sector: prop.select(p.Sector),
@@ -213,6 +215,8 @@ export async function stageSync(env) {
   const budget = { left: BUDGET };
   const rows = await readJobDb(env, budget);
   const now = Date.now();
+  // A compact copy of every row for /api/jobindex and role sourcing's dedupe.
+  await storeJobIndex(env, rows);
   const companies = rows.filter(isCompanyRow);
   const roles = rows.filter(r => !isCompanyRow(r));
   const known = Object.fromEntries((await all(env, 'SELECT * FROM monitor_companies')).map(c => [c.page_id, c]));
