@@ -48,6 +48,9 @@ index.html ── GitHub Pages, no build step
                           │     09:10 jobs       watchlist job boards (Greenhouse/Lever/Ashby/Workable)
                           │     09:15 events     Luma (SF) + sector calendars
                           │     09:20 yc         YC directory → landscape; brief on weekdays
+                          ├── cron "*/5 7" + "*/5 8", role sourcing (src/sourcing.js):
+                          │     07:00–08:20      17 read slices, 40 requests each (boards the routine posts)
+                          │     08:25            close rows it made whose posting came down
                           ├── cron "*/5 8-9" + "0-30/5 10", private job monitor:
                           │     08:30 sync       read the Notion job database
                           │     08:35–09:35      eight board checks, up to 40 one-request boards each (320)
@@ -173,6 +176,50 @@ matching roles to it. It shares the worker and the board readers
 Secrets: `NOTION_TOKEN` (Notion connection) and `JOB_DS_ID` (data source).
 `MONITOR_ENABLED` in `wrangler.toml` is `all` or `off`.
 
+## Role sourcing
+
+`worker/src/sourcing.js`. The "Role sourcing" cloud routine (prompt in
+`job-search/routines/role-sourcing.md`) finds job boards of companies with no
+row in the Job Database and posts the full list here. The worker does the
+deterministic part each night, and the routine only judges what survives:
+
+- **Read.** Every Greenhouse, Lever and Ashby board in `sourcing_boards`,
+  plus each Getro network board searched for 13 terms (revenue, revops,
+  sales operations, GTM, business operations, bizops, operations, CRM,
+  HubSpot, Salesforce, commercial, chief of staff, strategy). Boards whose
+  company is Watching, Match found or Not interested in the Job Database are
+  skipped, and so is any board the monitor already reads. A 404 adds one to
+  the board's `misses`; at 3 the board is no longer read.
+- **Filter.** The monitor's `judge` (title filter only, no experience-fit
+  wide mode), then: postings older than 45 days, stated pay that tops out
+  below $100K (board pay, Getro pay, or a "$X-$Y" range in the text), and
+  roles already in the Job Database by URL (no query, `#` or trailing slash)
+  or by Name `<Title> @ <Company>`.
+- **Candidates** go to `sourcing_candidates` with a 600-character excerpt.
+  The routine approves or rejects them; approved roles are written to the
+  Job Database (Name, URL, New Role Date, Level, Work Location, Role Status
+  Open, Comp when stated) with the body line
+  `Found <date> by role sourcing on <board URL>.` It never writes Fit, Fit
+  Reason or My Status and never creates company rows.
+- **Closing.** At 08:25 rows this flow made are set to Closed when their
+  board was read in full and no longer lists them (Getro: the posting URL
+  must also return 404 or 410). Older rows the routine made by hand are
+  adopted by reading their page body once, up to 15 a night. Rows are never
+  deleted.
+- **Status.** `monitorSourcing` and `monitorSourcingClose` in `/api/status`.
+
+All `/api/sourcing/*` routes and `/api/jobindex` take
+`Authorization: Bearer <SOURCING_KEY>` (the routine's token) or `X-Radar-Key`.
+
+| Route | Request | Response |
+|---|---|---|
+| `POST /api/sourcing/boards` | `{"boards":[{company, ats, slug, added, from, misses?}]}`, the full list; boards left out are removed | `{ok, boards, removed, rejected}` |
+| `GET /api/sourcing/boards` | | `{boards:[{company, ats, slug, added, from, misses, lastOk, lastCount}]}` |
+| `GET /api/sourcing/candidates[?days=N]` | | `{night, since, count, candidates:[{title, company, listedAs?, board, location, remote, workLoc, level, compMin, compMax, compBasis, compFrom?, posted, firstSeen, url, excerpt}]}`: pending ones first seen on the latest night (or the last N nights) |
+| `POST /api/sourcing/approve` | `{"approve":[url or {url, company}], "reject":[url], "dryRun"?}` | `{created:[{url, name, page}], rejected, notFound, skipped, deferred, failed}`; at most 12 creates a call, the rest come back in `deferred` |
+| `GET /api/jobindex` | | `{at, partial, count, rows:[{name, url, roleStatus, myStatus, company, monitorStatus, pageId}]}`, copied from Notion at the 08:30 sync |
+| `GET /api/sourcing/run?slice=N\|stage=close[&dry=1]` | | run one stage now (testing) |
+
 ## Endpoints
 
 | Route | Returns |
@@ -198,6 +245,7 @@ npx wrangler d1 execute startup-intel --remote --file=schema.sql   # additive, s
 npx wrangler secret put RADAR_KEY                                   # once
 npx wrangler secret put NOTION_TOKEN                                # once, job monitor
 npx wrangler secret put JOB_DS_ID                                   # once, job monitor
+npx wrangler secret put SOURCING_KEY                                # once, role sourcing routine token
 npx wrangler deploy
 ```
 

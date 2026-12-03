@@ -4,7 +4,7 @@ Startup and job-search intelligence (Bay Area; EO/geospatial, drones/defense, cl
 
 - Frontend: single `index.html`, GitHub Pages, no build step.
 - Backend: Cloudflare Worker `startup-intel` in `worker/` with D1 database `startup-intel`. Staged crons in `worker/wrangler.toml`; stage map is in `worker/src/index.js` and README "Architecture".
-- Key modules: `collect.js`/`sources.js` (feeds), `yc.js`/`analyze.js` (landscape), `brief.js` (daily brief), `monitor.js`/`notion.js` (private job monitor over the Notion Job Database), `prepare.js` (Prepare to Apply → fires a Claude Code routine), `intel.js` (persistent intel store), `watchlist.js`.
+- Key modules: `collect.js`/`sources.js` (feeds), `yc.js`/`analyze.js` (landscape), `brief.js` (daily brief), `monitor.js`/`notion.js` (private job monitor over the Notion Job Database), `prepare.js` (Prepare to Apply → fires a Claude Code routine), `intel.js` (persistent intel store), `watchlist.js`, `sourcing.js` (role sourcing: boards posted by the "Role sourcing" routine, read 07:00-08:25 UTC, candidates, approve; `/api/sourcing/*` and `/api/jobindex` take `Authorization: Bearer <SOURCING_KEY>`).
 - Deploy worker: `cd worker && npx wrangler deploy` (wrangler is logged in). Remote D1: `npx wrangler d1 execute startup-intel --remote --command "…"`.
 - Secrets: `wrangler secret put` (NOTION_TOKEN, ROUTINE_ID, ROUTINE_TOKEN, …) and `worker/.dev.vars` — never in git. `monitor-private/` is gitignored.
 - Routine status: every job-search cloud routine POSTs one line per run to `/api/status` (counts only, known names in `ROUTINES` in `index.js`); the "Morning digest" routine reads it.
