@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS articles (
 );
 CREATE INDEX IF NOT EXISTS idx_articles_seen ON articles(first_seen DESC);
 CREATE INDEX IF NOT EXISTS idx_articles_pub  ON articles(published_at DESC);
+CREATE INDEX IF NOT EXISTS idx_articles_link ON articles(link);
 
 CREATE TABLE IF NOT EXISTS watchlist (
   id            TEXT PRIMARY KEY,

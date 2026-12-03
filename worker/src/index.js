@@ -300,8 +300,12 @@ async function upsertWatch(env, body) {
 
 /* ---------- CORS proxy (reader fallback) ---------- */
 
-async function proxy(url) {
+/* Reader fallback for the article view. It only fetches links the radar
+   collected itself (rows in `articles`), so it cannot be used as an open proxy. */
+async function proxy(url, env) {
   if (!/^https?:\/\//i.test(url)) return text('bad url', 400);
+  const known = await env.DB.prepare('SELECT 1 FROM articles WHERE link = ? LIMIT 1').bind(url).first();
+  if (!known) return text('not an article the radar collected', 403);
   try {
     const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; startup-radar/2.0)', 'Accept': '*/*' },
       cf: { cacheTtl: 600, cacheEverything: true } });
@@ -353,7 +357,7 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
 
     const target = url.searchParams.get('url');
-    if (target) return proxy(target);
+    if (target) return proxy(target, env);
 
     try {
       switch (url.pathname) {
