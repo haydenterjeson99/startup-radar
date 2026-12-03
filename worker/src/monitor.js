@@ -60,11 +60,11 @@ export const WIDE_EXCLUDE = new RegExp([
   // engineering, science and technical program work
   String.raw`engineer(ing)?|developer|software|hardware|firmware|scientist|chemist|annotat\w*|label(l)?ing|image(ry)? analyst|solutions consultant|physicist|machine learning|\bml\b|\bai\b researcher|data (analyst|scientist)|technical program|tech lead|full stack|research associate|design|designer|drafter|architect|cad\b|mechanical|electrical|electronics|power electronics|controls|spacecraft|avionics|propulsion|harness\w*|epitaxy|structures?|\brf\b|gpu`,
   // trades, plant, field and lab crews
-  String.raw`technician|technologist|machinist|machine shop|mechanic|electrician|welder|assembler|fabricat\w*|manufactur\w*|production|warehouse|driver|pilot|installer|operator|field service|repair|returns|lab|quality|\bqa\b|test|safety|ehs|hygien\w*|radiation|licensing`,
+  String.raw`technician|technologist|machinist|machine shop|mechanic|electrician|welder|assembler|fabricat\w*|manufactur\w*|production|warehouse|driver|pilot|installer|operator|field service|repair|returns|lab|quality|\bqa\b|test|safety|ehs|hygien\w*|radiation|licensing|survey\w*|construction|converting|project (manager|delivery|scheduler|engineer)|scheduler|capital projects`,
   // supply chain and purchasing
   String.raw`supply|sourcing|procurement|purchasing|buyer|commodity|materials?|inventory|logistics|planner`,
   // finance, legal, people, IT and security
-  String.raw`controller|treasury|actuar\w*|financial|finance|audit|attorney|lawyer|people|human resources|benefits|compensation|employee relations|\bit\b|security|cybersecurity|trade compliance|jira|erp|systems administrator|system administrator|real estate`,
+  String.raw`controller|treasury|actuar\w*|financial|finance|audit|attorney|lawyer|people|human resources|benefits|compensation|employee relations|\bit\b|security|cybersecurity|trade compliance|jira|erp|systems? administrat\w*|real estate`,
   // marketing, product and communications
   String.raw`marketing|marketer|communications|social media|video|creative|product manag\w*|product management`,
   // direct selling (C99) and clinical
