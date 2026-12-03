@@ -10,7 +10,9 @@
      sync    read the Job Database: new company rows, URL edits,
              clipped role rows, Fit and deleted rows; approved
              suggestions; Radar watchlist companies missing here
-     checkA–E  read up to 40 job boards each (200 in all); queue Notion writes
+     checkA–H  read up to 40 one-request job boards each (320 in all)
+     checkI–J  read up to 12 heavy boards each (Workday, Gem, Rippling,
+               Dover, Comeet); every check queues Notion writes
      write   drain the Notion write queue (carries over nightly)
 
    Company sourcing: the "Company sourcing" cloud routine adds
@@ -47,6 +49,16 @@ export const ROLE_EXCLUDE_MONITOR = /\b((software|data|devops|agentops|analytics
 const GTM_ENG = /\b(gtm|go[- ]to[- ]market)( systems)? engineer(ing)?\b/i;
 export const titlePasses = t => (ROLE_CORE.test(t) || ROLE_EXTRA.test(t)) && !ROLE_EXCLUDE.test(t) && (GTM_ENG.test(t) || !ROLE_EXCLUDE_MONITOR.test(t));
 
+/* Experience fit (Hayden, 2026-12-02): "if the job title is not a direct
+   fit but the expierence is then I should see the role." Company rows with
+   Title Filter = Experience fit pass every title except work that is plainly
+   not his (engineering, science, trades, plant and field crews, finance,
+   legal, people, clinical, direct selling, interns, coordinators, open
+   applications). Fit scoring then judges the posting against job-search qa/. */
+export const EXPERIENCE_FIT = 'Experience fit';
+export const WIDE_EXCLUDE = /\b(engineer(ing)?|developer|scientist|chemist|physicist|technician|technologist|machinist|mechanic|electrician|welder|assembler|fabricat\w*|manufactur\w*|production|warehouse|driver|pilot|installer|operator|drafter|designer|architect|lab|quality|qa|test|safety|ehs|radiation|nurse|clinical|medical|pharmacist|physician|account executive|account manager|sales development|bdr|sdr|sales representative|general (application|interest)|talent (pipeline|network|community)|expression of interest|open (call|application)|people operations|human resources|benefits|office manager|executive assistant|receptionist|facilities|it support|help ?desk|controller|treasury|actuar\w*)\b/i;
+export const widePasses = t => !ROLE_EXCLUDE.test(t) && !WIDE_EXCLUDE.test(t);
+
 /* A near miss: a revenue/sales/GTM word next to an ops/systems word. */
 const NEAR = /\b(revenue|sales|gtm|go[- ]to[- ]market|commercial|deal|growth|marketing|customer|partner|pricing|monetization|business)\b.*\b(operations|ops|systems|strategy|enablement|planning|programs|analytics)\b|\b(operations|ops|systems|strategy|enablement|planning)\b.*\b(revenue|sales|gtm|commercial|business)\b|\b(salesforce|crm|hubspot|cpq)\b/i;
 
@@ -62,12 +74,12 @@ export function levelOf(title) {
 const NYC = /\b(new york( city)?|nyc|ny,?\s*ny|brooklyn|manhattan|jersey city|hoboken)\b/i;
 
 /** {keep, workLoc, why} for one posting. */
-export function judge(p) {
+export function judge(p, { wide = false } = {}) {
   const title = p.title || '';
   const loc = classifyLocation(p.location, p.remote);
   const level = levelOf(title);
   const nyc = NYC.test(p.location || '');
-  const tOk = titlePasses(title);
+  const tOk = wide ? (titlePasses(title) || widePasses(title)) : titlePasses(title);
   // Some boards flag an office role as remote; if the location names
   // New York and never says "remote", it is a New York role.
   const saysRemote = /remote|anywhere/i.test(p.location || '');
@@ -142,6 +154,7 @@ export async function readJobDb(env, budget) {
       roleStatus: prop.select(p['Role Status']),
       fit: prop.select(p.Fit),
       sector: prop.select(p.Sector),
+      titleFilter: prop.select(p['Title Filter']),
       newRoleDate: prop.date(p['New Role Date']),
       company: prop.formula(p.Company),
       newJob: prop.formula(p['New Job']),
@@ -164,6 +177,14 @@ export async function stageSync(env) {
   const stmts = [];
   const approvals = [];
   const report = { companies: companies.length, roles: roles.length, added: [], resniffed: [], held: 0, approved: [], linked: [], linkPending: 0, clipped: 0, gone: 0 };
+
+  // Title Filter (Experience fit or blank) is set by hand on company rows.
+  // Queued after the inserts below, so a new row gets it the same night.
+  const titleStmts = [];
+  for (const c of companies) {
+    const want = c.titleFilter || null;
+    if ((known[c.pageId]?.title_mode || null) !== want) titleStmts.push(env.DB.prepare('UPDATE monitor_companies SET title_mode=? WHERE page_id=?').bind(want, c.pageId));
+  }
 
   // Companies: new rows and URL edits. A URL we wrote ourselves is
   // remembered in notion_url, so only a hand edit triggers a re-sniff.
@@ -251,6 +272,8 @@ export async function stageSync(env) {
     const want = sectorById[companyOf[r.pageId]] || sectorByName[(r.name.split(' @ ').pop() || '').trim().toLowerCase()] || null;
     if (want && want !== r.sector) { stmts.push(...enqueue(env, 'sector', r.pageId, { Sector: want })); report.sectorTagged++; }
   }
+  stmts.push(...titleStmts);
+  report.titleFilter = titleStmts.length;
   await batch(env, stmts);
 
   // Approved suggestions join the Radar watchlist, so their news and
@@ -304,23 +327,30 @@ async function boardsFor(env, slice) {
                               AND status IN ('Watching','Match found') ORDER BY name`);
   const extra = (await all(env, `SELECT DISTINCT board FROM monitor_roles WHERE clipped=1 AND company_id IS NULL AND status='Open' AND board IS NOT NULL`))
     .map(r => ({ page_id: null, name: null, ats: r.board.split(':')[0], slug: r.board.split(':').slice(1).join(':'), clippedOnly: true }));
-  // One-request boards fill slices 0–3 (A–D). Boards that page or need
-  // detail calls (Workday, Gem, Rippling, Dover, Comeet) get slice 4 (E)
-  // to themselves, so they can't push a slice past the request cap.
+  // One-request boards fill slices 0–7 (A–H), 40 each. Boards that page
+  // or need detail calls (Workday, Gem, Rippling, Dover, Comeet) get
+  // slices 8–9 (I–J), 12 each, so they can't push a slice past the
+  // request cap. Raised from 4 + 1 slices on 2026-12-02, when all 160
+  // light places were full and one heavy board (Wisk) went unread.
   const light = [...cos.filter(c => !HEAVY_ATS.has(c.ats)), ...extra];
-  const heavy = cos.filter(c => HEAVY_ATS.has(c.ats)).slice(0, HEAVY_MAX);
-  const boards = slice < HEAVY_SLICE ? light.slice(slice * PER_CHECK, (slice + 1) * PER_CHECK) : slice === HEAVY_SLICE ? heavy : [];
+  const heavy = cos.filter(c => HEAVY_ATS.has(c.ats));
+  const h = slice - LIGHT_SLICES;
+  const boards = h < 0 ? light.slice(slice * PER_CHECK, (slice + 1) * PER_CHECK) : h < HEAVY_SLICES ? heavy.slice(h * HEAVY_PER, (h + 1) * HEAVY_PER) : [];
   boards.total = light.length;
-  boards.last = slice === HEAVY_SLICE;
+  boards.heavyTotal = heavy.length;
+  boards.unread = Math.max(0, light.length - LIGHT_SLICES * PER_CHECK) + Math.max(0, heavy.length - HEAVY_SLICES * HEAVY_PER);
+  boards.last = slice === LIGHT_SLICES + HEAVY_SLICES - 1;
   return boards;
 }
-const HEAVY_SLICE = 4;
-const HEAVY_MAX = 12;
+export const LIGHT_SLICES = 8;
+const HEAVY_SLICES = 2;
+const HEAVY_PER = 12;
 
 export async function checkBoards(env, boards, { dryRun = false } = {}) {
   const now = Date.now(), day = today();
   const out = { checked: 0, failed: [], matches: [], nearMisses: [], newRoles: 0, closed: 0 };
-  const results = await Promise.allSettled(boards.map(b => fetchJobs(b.ats, b.slug, { details: true, keep: titlePasses })));
+  const isWide = b => b.title_mode === EXPERIENCE_FIT;
+  const results = await Promise.allSettled(boards.map(b => fetchJobs(b.ats, b.slug, { details: true, keep: isWide(b) ? (t => titlePasses(t) || widePasses(t)) : titlePasses })));
   const stmts = [];
   // One read of the (small) roles table instead of queries per board:
   // the free plan also caps D1 queries per invocation.
@@ -346,8 +376,9 @@ export async function checkBoards(env, boards, { dryRun = false } = {}) {
     const posts = r.value;
     const seen = new Set();
 
+    const wide = isWide(b);
     if (!b.clippedOnly) for (const p of posts) {
-      const j = judge(p);
+      const j = judge(p, { wide });
       const url = cleanUrl(b.ats, b.slug, p);
       const row = { company: b.name, title: p.title, location: p.location, level: j.level, workLoc: j.workLoc, url };
       if (!j.keep) { if (j.why) out.nearMisses.push({ ...row, why: j.why }); continue; }
@@ -363,7 +394,7 @@ export async function checkBoards(env, boards, { dryRun = false } = {}) {
     for (const p of posts) {
       const url = cleanUrl(b.ats, b.slug, p), key = roleKey(url);
       if (!seen.has(key)) continue;
-      const e = existing[key], j = judge(p);
+      const e = existing[key], j = judge(p, { wide });
       if (!e) {
         stmts.push(env.DB.prepare(
           `INSERT INTO monitor_roles (key,company_id,board,title,url,level,work_loc,status,clipped,first_seen,last_seen) VALUES (?,?,?,?,?,?,?,'Open',0,?,?)`
@@ -411,7 +442,7 @@ export async function stageCheck(env, slice) {
   const r = await checkBoards(env, boards);
   // After the last slice (E, the heavy boards), queue each company's nightly summary.
   if (boards.last) await queueCompanyRollups(env);
-  return { slice, boards: boards.length, checked: r.checked, newRoles: r.newRoles, closed: r.closed, matches: r.matches.length, failed: r.failed };
+  return { slice, boards: boards.length, unread: boards.unread, checked: r.checked, newRoles: r.newRoles, closed: r.closed, matches: r.matches.length, failed: r.failed };
 }
 
 /** Last Checked, Fit Roles Open, Latest Match, New Role Date and
@@ -613,6 +644,11 @@ export const MONITOR_STAGES = {
   monitorCheckC: env => stageCheck(env, 2),
   monitorCheckD: env => stageCheck(env, 3),
   monitorCheckE: env => stageCheck(env, 4),
+  monitorCheckF: env => stageCheck(env, 5),
+  monitorCheckG: env => stageCheck(env, 6),
+  monitorCheckH: env => stageCheck(env, 7),
+  monitorCheckI: env => stageCheck(env, 8),
+  monitorCheckJ: env => stageCheck(env, 9),
   monitorWrite:  env => stageWrite(env),
 };
 

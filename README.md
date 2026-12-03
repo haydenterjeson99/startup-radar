@@ -28,11 +28,13 @@ index.html ── GitHub Pages, no build step
                           │     09:10 jobs       watchlist job boards (Greenhouse/Lever/Ashby/Workable)
                           │     09:15 events     Luma (SF) + sector calendars
                           │     09:20 yc         YC directory → landscape; brief on weekdays
-                          ├── cron "0-30/5 10 * * *" + free minutes after 09:20 — private job monitor:
-                          │     09:25 sync       read the Notion job database
-                          │     09:30–09:45      four board checks, up to 40 one-request boards each
-                          │     09:50            heavy boards: Workday, Gem, Rippling, Dover, Comeet (up to 12)
-                          │     09:45–10:30      Notion write queue (carries over nightly)
+                          ├── cron "*/5 8-9" + "0-30/5 10" — private job monitor:
+                          │     08:30 sync       read the Notion job database
+                          │     08:35–09:35      eight board checks, up to 40 one-request boards each (320)
+                          │     09:40–09:45      heavy boards: Workday, Gem, Rippling, Dover, Comeet (2 x 12)
+                          │     09:50–10:30      Notion write queue (carries over nightly)
+                          │     Title Filter = Experience fit on a company row: every title passes except
+                          │     plain non-matches (WIDE_EXCLUDE in monitor.js); fit scoring judges the work
                           └── D1: startup-intel
 ```
 

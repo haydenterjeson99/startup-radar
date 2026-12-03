@@ -153,7 +153,8 @@ const INTEL_AT = { hour: 10, minute: 35 };
    plus the first half of hour 10 for Notion writes. Kept out of
    STAGES so /api/refresh and /api/sources never touch it. */
 const MONITOR_BY_MINUTE = {
-  9:  { 25: 'monitorSync', 30: 'monitorCheckA', 35: 'monitorCheckB', 40: 'monitorCheckC', 45: 'monitorCheckD', 50: 'monitorCheckE', 55: 'monitorWrite' },
+  8:  { 30: 'monitorSync', 35: 'monitorCheckA', 40: 'monitorCheckB', 45: 'monitorCheckC', 50: 'monitorCheckD', 55: 'monitorCheckE' },
+  9:  { 25: 'monitorCheckF', 30: 'monitorCheckG', 35: 'monitorCheckH', 40: 'monitorCheckI', 45: 'monitorCheckJ', 50: 'monitorWrite', 55: 'monitorWrite' },
   10: { 0: 'monitorWrite', 5: 'monitorWrite', 10: 'monitorWrite', 15: 'monitorWrite', 20: 'monitorWrite', 25: 'monitorWrite', 30: 'monitorWrite' },
 };
 
@@ -161,10 +162,11 @@ const MONITOR_BY_MINUTE = {
    with D1 (no passphrase needed):
      INSERT INTO meta (key,value) VALUES ('monitor:manual','{"step":0}')
        ON CONFLICT(key) DO UPDATE SET value=excluded.value;
-   Each two-minute firing then runs the next stage: sync, checkA–E, and
+   Each two-minute firing then runs the next stage: sync, checkA–J, and
    write until the Notion queue is empty (at most 25 writes). Progress
    and per-stage results stay in meta 'monitor:manual'. */
-const MANUAL_SEQ = ['monitorSync', 'monitorCheckA', 'monitorCheckB', 'monitorCheckC', 'monitorCheckD', 'monitorCheckE'];
+const MANUAL_SEQ = ['monitorSync', 'monitorCheckA', 'monitorCheckB', 'monitorCheckC', 'monitorCheckD', 'monitorCheckE',
+                    'monitorCheckF', 'monitorCheckG', 'monitorCheckH', 'monitorCheckI', 'monitorCheckJ'];
 async function manualMonitorStep(env) {
   const m = await getMeta(env, 'monitor:manual');
   if (!m || m.done || env.MONITOR_ENABLED !== 'all') return false;

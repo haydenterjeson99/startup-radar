@@ -121,7 +121,8 @@ CREATE TABLE IF NOT EXISTS monitor_companies (
   last_error   TEXT,
   last_checked INTEGER,                 -- last successful board check (ms)
   notion_url   TEXT,                    -- URL as last seen in Notion, to spot edits
-  updated_at   INTEGER
+  updated_at   INTEGER,
+  title_mode   TEXT                     -- Notion Title Filter: 'Experience fit' passes any title but plain non-matches
 );
 CREATE TABLE IF NOT EXISTS monitor_roles (
   key          TEXT PRIMARY KEY,        -- posting key, or URL without query string
