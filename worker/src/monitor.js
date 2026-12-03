@@ -58,7 +58,7 @@ export const titlePasses = t => (ROLE_CORE.test(t) || ROLE_EXTRA.test(t)) && !RO
 export const EXPERIENCE_FIT = 'Experience fit';
 export const WIDE_EXCLUDE = new RegExp([
   // engineering, science and technical program work
-  String.raw`engineer(ing)?|developer|software|hardware|firmware|scientist|chemist|physicist|machine learning|\bml\b|\bai\b researcher|data (analyst|scientist)|technical program|tech lead|full stack|research associate|design|designer|drafter|architect|cad\b|mechanical|electrical|electronics|power electronics|controls|spacecraft|avionics|propulsion|harness\w*|epitaxy|structures?|\brf\b|gpu`,
+  String.raw`engineer(ing)?|developer|software|hardware|firmware|scientist|chemist|annotat\w*|label(l)?ing|image(ry)? analyst|solutions consultant|physicist|machine learning|\bml\b|\bai\b researcher|data (analyst|scientist)|technical program|tech lead|full stack|research associate|design|designer|drafter|architect|cad\b|mechanical|electrical|electronics|power electronics|controls|spacecraft|avionics|propulsion|harness\w*|epitaxy|structures?|\brf\b|gpu`,
   // trades, plant, field and lab crews
   String.raw`technician|technologist|machinist|machine shop|mechanic|electrician|welder|assembler|fabricat\w*|manufactur\w*|production|warehouse|driver|pilot|installer|operator|field service|repair|returns|lab|quality|\bqa\b|test|safety|ehs|hygien\w*|radiation|licensing`,
   // supply chain and purchasing
@@ -86,6 +86,8 @@ export function levelOf(title) {
   return 'Other';
 }
 
+const NON_US_REMOTE = /\b(EU|EMEA|Europe(an)?|UK|United Kingdom|APAC|Asia|India|Canada|LATAM|Latin America|Australia|Finland|Germany|Poland|Netherlands|Spain|France)\b/;
+const US_REMOTE = /\b(US|USA|U\.S\.|United States|North America|Americas)\b/;
 const NYC = /\b(new york( city)?|nyc|ny,?\s*ny|brooklyn|manhattan|jersey city|hoboken)\b/i;
 
 /** {keep, workLoc, why} for one posting. */
@@ -98,7 +100,11 @@ export function judge(p, { wide = false } = {}) {
   // Some boards flag an office role as remote; if the location names
   // New York and never says "remote", it is a New York role.
   const saysRemote = /remote|anywhere/i.test(p.location || '');
-  const workLoc = loc.bay ? 'Bay Area' : (nyc && !saysRemote) ? 'New York' : loc.remote ? 'Remote' : nyc ? 'New York' : null;
+  let workLoc = loc.bay ? 'Bay Area' : (nyc && !saysRemote) ? 'New York' : loc.remote ? 'Remote' : nyc ? 'New York' : null;
+  // A bare "Remote" location can hide a non-US role that the posting text
+  // names up front (ICEYE's SAR Image Annotation Consultant: "Location:
+  // Remote | EU", 2026-12-02). Read the top of the posting before trusting it.
+  if (workLoc === 'Remote' && p.text && NON_US_REMOTE.test(p.text.slice(0, 400)) && !US_REMOTE.test(p.text.slice(0, 400))) workLoc = null;
   // New York roles at any level below Head pass here; fit scoring keeps
   // them only when they score Perfect (Hayden, 2026-11-17).
   const lOk = workLoc === 'Bay Area' || workLoc === 'Remote' || (workLoc === 'New York' && level !== 'Head or Director');
