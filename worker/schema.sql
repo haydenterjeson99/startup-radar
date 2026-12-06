@@ -213,3 +213,21 @@ CREATE TABLE IF NOT EXISTS sourcing_roles (   -- Job Database rows checked for "
   status TEXT, created TEXT, last_seen TEXT, missed INTEGER DEFAULT 0, closed_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sourcing_roles_key ON sourcing_roles(key);
+
+-- Stage history (src/pipeline.js). Each nightly sync diffs the new
+-- Job Database index against the last one; every change to a tracked
+-- field is one row. Also created at runtime by ensurePipelineSchema.
+CREATE TABLE IF NOT EXISTS stage_events (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  page_id     TEXT NOT NULL,
+  name        TEXT,
+  field       TEXT NOT NULL,             -- row | myStatus | myReason | fit | roleStatus | resumeStatus
+  from_value  TEXT,
+  to_value    TEXT,
+  observed_at INTEGER NOT NULL,          -- sync time (ms); the change happened after prev_at and before this
+  prev_at     INTEGER,                   -- time of the index it was compared with
+  observed_on TEXT NOT NULL,             -- YYYY-MM-DD (UTC) of observed_at
+  UNIQUE (page_id, field, to_value, observed_on)
+);
+CREATE INDEX IF NOT EXISTS idx_stage_events_on   ON stage_events(observed_on);
+CREATE INDEX IF NOT EXISTS idx_stage_events_page ON stage_events(page_id);

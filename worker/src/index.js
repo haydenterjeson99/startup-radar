@@ -24,6 +24,7 @@ import { FEED_TABS, SECTORS, ROLE_CORE, classifyLocation } from './sources.js';
 import { monitorRoute, runMonitorStage, followToNotion } from './monitor.js';
 import { runPrepareQueue, PREP_CRON } from './prepare.js';
 import { runSourcingStage, sourcingSlice, sourcingClose, putBoards, listBoards, listCandidates, approve, jobIndex, SLICES } from './sourcing.js';
+import { jobIndexView, exportAll } from './pipeline.js';
 import { runIntel, watchView, companyView, dealsByArticle, backfillCompany, ensureIntelSchema, slugify } from './intel.js';
 
 const BATCH_ORDER = [
@@ -541,6 +542,7 @@ export default {
         /* Role sourcing (sourcing.js) and the Job Database index. Keyed:
            X-Radar-Key, or Authorization: Bearer <SOURCING_KEY>. */
         case '/api/jobindex':
+        case '/api/export':
         case '/api/sourcing/boards':
         case '/api/sourcing/candidates':
         case '/api/sourcing/approve':
@@ -549,9 +551,11 @@ export default {
           const nostore = { 'Cache-Control': 'no-store' };
           const p = url.pathname;
           if (p === '/api/jobindex') {
-            const idx = await jobIndex(env);
-            return json({ at: idx.at, partial: !!idx.partial, count: idx.rows.length, rows: idx.rows }, 200, nostore);
+            // ?needs=fit and ?changed_since=YYYY-MM-DD narrow it to a routine's work list (pipeline.js).
+            const r = await jobIndexView(env, await jobIndex(env), url);
+            return json(r, r.error ? 400 : 200, nostore);
           }
+          if (p === '/api/export') return json(await exportAll(env, await jobIndex(env)), 200, nostore);
           if (p === '/api/sourcing/boards') {
             if (req.method === 'GET') return json(await listBoards(env), 200, nostore);
             if (req.method !== 'POST') return json({ error: 'GET or POST' }, 405);

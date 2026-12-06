@@ -24,6 +24,7 @@
 import { notion, put, textToBlocks, pageText } from './notion.js';
 import { fetchJobs, htmlToText, annual } from './watchlist.js';
 import { judge, roleKey } from './monitor.js';
+import { diffIndex, recordEvents } from './pipeline.js';
 
 const DAY = 24 * 3600 * 1000;
 export const PER_SLICE = 40;
@@ -112,11 +113,22 @@ export async function ensureSourcingSchema(env) {
 export const jobIndexRow = r => ({
   name: r.name, url: r.url || null, roleStatus: r.roleStatus || null, myStatus: r.myStatus || null,
   company: r.company || null, monitorStatus: r.monitorStatus || null, pageId: r.pageId,
+  // Added 2026-12-06 for stage history and routine work lists (pipeline.js).
+  fit: r.fit || null, myReason: r.myReason || null, resumeStatus: r.resumeStatus || null,
+  newRoleDate: r.newRoleDate || null, lastEdited: r.lastEdited || null,
 });
 
+/** Replaces the stored index. Changes since the last one go to
+    stage_events first (pipeline.js); returns what was recorded. */
 export async function storeJobIndex(env, rows) {
+  const next = { at: Date.now(), rows: rows.map(jobIndexRow) };
+  const v = await env.DB.prepare(`SELECT value FROM meta WHERE key='jobindex'`).first();
+  let prev = null; try { prev = v ? JSON.parse(v.value) : null; } catch { /* no usable previous index */ }
+  const { events, skipped } = diffIndex(prev, next);
+  const recorded = await recordEvents(env, events);
   await env.DB.prepare(`INSERT INTO meta (key,value) VALUES ('jobindex',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`)
-    .bind(JSON.stringify({ at: Date.now(), rows: rows.map(jobIndexRow) })).run();
+    .bind(JSON.stringify(next)).run();
+  return { changes: events.length, recorded, skipped };
 }
 
 /** The stored index plus rows role sourcing created since it was taken. */

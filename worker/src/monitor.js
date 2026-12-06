@@ -202,6 +202,9 @@ export async function readJobDb(env, budget) {
       newRoleDate: prop.date(p['New Role Date']),
       company: prop.formula(p.Company),
       newJob: prop.formula(p['New Job']),
+      myReason: prop.text(p['My Reason']) || null,
+      resumeStatus: prop.select(p['Resume Status']),
+      lastEdited: r.last_edited_time || null,
     };
   });
 }
@@ -216,13 +219,13 @@ export async function stageSync(env) {
   const rows = await readJobDb(env, budget);
   const now = Date.now();
   // A compact copy of every row for /api/jobindex and role sourcing's dedupe.
-  await storeJobIndex(env, rows);
+  const history = await storeJobIndex(env, rows);
   const companies = rows.filter(isCompanyRow);
   const roles = rows.filter(r => !isCompanyRow(r));
   const known = Object.fromEntries((await all(env, 'SELECT * FROM monitor_companies')).map(c => [c.page_id, c]));
   const stmts = [];
   const approvals = [];
-  const report = { companies: companies.length, roles: roles.length, added: [], resniffed: [], held: 0, approved: [], linked: [], linkPending: 0, clipped: 0, gone: 0 };
+  const report = { history, companies: companies.length, roles: roles.length, added: [], resniffed: [], held: 0, approved: [], linked: [], linkPending: 0, clipped: 0, gone: 0 };
 
   // Title Filter (Experience fit or blank) is set by hand on company rows.
   // Queued after the inserts below, so a new row gets it the same night.

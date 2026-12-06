@@ -12,3 +12,23 @@ MONITOR_ENABLED = "all"   # "off" pauses the private job monitor
 binding       = "DB"
 database_name = "startup-intel"
 database_id   = "e75c83bd-ed60-4698-9680-9ea5a5f9786e"
+
+# Staging copy for the pipeline work (job-search/pipeline/design-2026-12-06.md).
+# Own worker, own D1, a duplicate of the Job Database, no crons, no Prepare to
+# Apply routine secrets. Stages run by hand through the keyed routes.
+# Deploy: npx wrangler deploy --env staging
+[env.staging]
+name = "startup-intel-staging"
+workers_dev = true
+
+[env.staging.triggers]
+crons = []
+
+[env.staging.vars]
+MONITOR_ENABLED = "all"
+JOB_DS_ID = "STAGING_DS_ID"   # data source of "Job Database (staging)", the duplicate made 2026-12-06
+
+[[env.staging.d1_databases]]
+binding       = "DB"
+database_name = "startup-intel-staging"
+database_id   = "9290df07-e63b-40a1-a6c9-83d348b5daca"
