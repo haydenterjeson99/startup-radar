@@ -116,6 +116,7 @@ export const jobIndexRow = r => ({
   // Added 2026-12-06 for stage history and routine work lists (pipeline.js).
   fit: r.fit || null, myReason: r.myReason || null, resumeStatus: r.resumeStatus || null,
   newRoleDate: r.newRoleDate || null, lastEdited: r.lastEdited || null,
+  titleFilter: r.titleFilter || null,
 });
 
 /** Replaces the stored index. Changes since the last one go to

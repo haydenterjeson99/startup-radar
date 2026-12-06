@@ -120,3 +120,16 @@ export async function exportAll(env, idx) {
                                  FROM stage_events ORDER BY observed_at, id`);
   return { at: idx.at, partial: !!idx.partial, counts: { rows: idx.rows.length, events: events.length }, rows: idx.rows, events };
 }
+
+/* Notion filters for live reads (/api/jobindex?live=1). A live read
+   asks Notion now, so it sees rows written after the nightly sync
+   (role sourcing at 10:35, the careers check at 10:45). */
+export function liveFilter(url) {
+  if (url.searchParams.get('needs') === 'fit') return { and: [
+    { property: 'Role Status', select: { equals: 'Open' } },
+    { property: 'Fit', select: { is_empty: true } },
+    { property: 'New Role Date', date: { is_not_empty: true } },
+  ] };
+  if (url.searchParams.get('decided') === '1') return { property: 'My Status', select: { is_not_empty: true } };
+  return null;
+}

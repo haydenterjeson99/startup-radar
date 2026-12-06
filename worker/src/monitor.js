@@ -184,8 +184,8 @@ function enqueue(env, kind, ref, payload) {
    Notion: reading the Job Database
    ============================================================ */
 
-export async function readJobDb(env, budget) {
-  const rows = await queryAll(env, env.JOB_DS_ID, null, budget);
+export async function readJobDb(env, budget, filter = null) {
+  const rows = await queryAll(env, env.JOB_DS_ID, filter, budget);
   return rows.map(r => {
     const p = r.properties;
     return {

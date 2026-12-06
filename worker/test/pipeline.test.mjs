@@ -103,3 +103,11 @@ test('jobIndexRow keeps the new fields', () => {
   const r = jobIndexRow({ pageId: 'p', name: 'X @ Y', fit: 'Strong', myReason: 'pay', resumeStatus: 'Ready', newRoleDate: '2026-12-01', lastEdited: 't' });
   assert.equal(r.fit, 'Strong'); assert.equal(r.myReason, 'pay'); assert.equal(r.resumeStatus, 'Ready'); assert.equal(r.lastEdited, 't');
 });
+
+test('liveFilter builds the Notion filter for each work list', async () => {
+  const { liveFilter } = await import('../src/pipeline.js');
+  const fit = liveFilter(new URL('https://w/api/jobindex?live=1&needs=fit'));
+  assert.deepEqual(fit.and.map(f => f.property), ['Role Status', 'Fit', 'New Role Date']);
+  assert.deepEqual(liveFilter(new URL('https://w/api/jobindex?live=1&decided=1')), { property: 'My Status', select: { is_not_empty: true } });
+  assert.equal(liveFilter(new URL('https://w/api/jobindex?live=1')), null);
+});

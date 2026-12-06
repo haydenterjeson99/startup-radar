@@ -21,10 +21,10 @@ import { buildBrief, briefToText, setMeta } from './brief.js';
 import { collectFeedsA, collectFeedsB, collectJobs, collectEvents, isGtmRole } from './collect.js';
 import { SEED, sniffAts, fetchJobs, mentionMatchers } from './watchlist.js';
 import { FEED_TABS, SECTORS, ROLE_CORE, classifyLocation } from './sources.js';
-import { monitorRoute, runMonitorStage, followToNotion } from './monitor.js';
+import { monitorRoute, runMonitorStage, followToNotion, readJobDb } from './monitor.js';
 import { runPrepareQueue, PREP_CRON } from './prepare.js';
-import { runSourcingStage, sourcingSlice, sourcingClose, putBoards, listBoards, listCandidates, approve, jobIndex, SLICES } from './sourcing.js';
-import { jobIndexView, exportAll } from './pipeline.js';
+import { runSourcingStage, sourcingSlice, sourcingClose, putBoards, listBoards, listCandidates, approve, jobIndex, jobIndexRow, SLICES } from './sourcing.js';
+import { jobIndexView, exportAll, liveFilter } from './pipeline.js';
 import { runIntel, watchView, companyView, dealsByArticle, backfillCompany, ensureIntelSchema, slugify } from './intel.js';
 
 const BATCH_ORDER = [
@@ -552,7 +552,17 @@ export default {
           const p = url.pathname;
           if (p === '/api/jobindex') {
             // ?needs=fit and ?changed_since=YYYY-MM-DD narrow it to a routine's work list (pipeline.js).
-            const r = await jobIndexView(env, await jobIndex(env), url);
+            // &live=1 reads Notion now (with &needs=fit or &decided=1 as a Notion
+            // filter) instead of last night's copy; nothing is stored or diffed.
+            let idx;
+            if (url.searchParams.get('live') === '1') {
+              try {
+                const rows = await readJobDb(env, { left: 40 }, liveFilter(url));
+                idx = { at: Date.now(), live: true, rows: rows.map(jobIndexRow) };
+              } catch (e) { return json({ error: 'live read failed: ' + e.message, live: true }, 502, nostore); }
+            } else idx = await jobIndex(env);
+            const r = await jobIndexView(env, idx, url);
+            if (idx.live) r.live = true;
             return json(r, r.error ? 400 : 200, nostore);
           }
           if (p === '/api/export') return json(await exportAll(env, await jobIndex(env)), 200, nostore);
