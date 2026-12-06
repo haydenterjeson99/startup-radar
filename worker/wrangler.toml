@@ -20,13 +20,14 @@ database_id   = "e75c83bd-ed60-4698-9680-9ea5a5f9786e"
 [env.staging]
 name = "startup-intel-staging"
 workers_dev = true
+preview_urls = false
 
 [env.staging.triggers]
 crons = []
 
 [env.staging.vars]
 MONITOR_ENABLED = "all"
-JOB_DS_ID = "STAGING_DS_ID"   # data source of "Job Database (staging)", the duplicate made 2026-12-06
+JOB_DS_ID = "b42000cc-f7b6-828a-8e50-070e75fed2b0"   # "Job Database (1)", the duplicate made 2026-12-06 (page 42e000ccf7b6818c99c3e1424d442124)
 
 [[env.staging.d1_databases]]
 binding       = "DB"
