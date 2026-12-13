@@ -81,7 +81,8 @@ async function pullSources(env, sources) {
   const results = await Promise.allSettled(sources.map(async src => {
     let res = await fetch(sourceUrl(src), { headers: UA, cf: { cacheTtl: 300 } });
     // Some publishers' firewalls refuse the bot user agent from Cloudflare (GeoConnexion: 403).
-    if (res.status === 403 && !src.kind) res = await fetch(src.url, { headers: BROWSER_UA, cf: { cacheTtl: 300 } });
+    // The retry skips the edge cache so it cannot be served the cached 403.
+    if (res.status === 403 && src.kind === 'rss') res = await fetch(src.url, { headers: BROWSER_UA });
     // Google News rate-limits bursts from Workers with 503; run the same query on Bing instead.
     if (!res.ok && src.kind === 'google') {
       const alt = { ...src, kind: 'bing' };

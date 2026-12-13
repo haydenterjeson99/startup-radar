@@ -526,8 +526,12 @@ export default {
             let v; try { v = JSON.parse(r.value); } catch { continue; }
             if (r.key.startsWith('routine:')) { out.routines[r.key.slice(8)] = v; continue; }
             const name = r.key.replace(/^stage:|^monitor:/, '');
-            const failed = Array.isArray(v.failed) ? v.failed.length : Array.isArray(v.report) ? v.report.filter(x => x.ok === false).length : 0;
-            out.stages[name] = { ok: v.ok !== false, at: v.at, error: v.error, failed,
+            const bad = Array.isArray(v.failed) ? v.failed : Array.isArray(v.report) ? v.report.filter(x => x.ok === false) : [];
+            const failed = bad.length;
+            // Name what failed, so the morning digest can say which board or source.
+            const failedNames = bad.slice(0, 10).map(x => typeof x === 'string' ? x.slice(0, 120)
+              : `${x.name || x.label || x.url || x.kind || 'unknown'}: ${x.error || 'failed'}`.slice(0, 120));
+            out.stages[name] = { ok: v.ok !== false, at: v.at, error: v.error, failed, failedNames,
               newRoles: v.newRoles, closed: v.closed, boards: v.boards, written: v.written, queueLeft: v.queueLeft, stored: v.stored,
               postings: v.postings, passed: v.passed, adopted: v.adopted, unread: v.unread };
           }

@@ -246,8 +246,14 @@ export async function fetchJobs(ats, slug, { details = false, keep = null } = {}
     const base = `https://${host}.myworkdayjobs.com/wday/cxs/${tenant}/${site}`;
     const posts = [];
     for (let offset = 0, total = Infinity; offset < total && offset < 200; offset += 20) {
-      const r = await fetch(`${base}/jobs`, { method: 'POST', headers: { ...UA, 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ appliedFacets: {}, limit: 20, offset, searchText: '' }) });
+      // Workday answers bursts with 429; wait and try again twice before failing the board.
+      let r;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (attempt) await new Promise(ok => setTimeout(ok, attempt * 4000));
+        r = await fetch(`${base}/jobs`, { method: 'POST', headers: { ...UA, 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ appliedFacets: {}, limit: 20, offset, searchText: '' }) });
+        if (r.status !== 429 && r.status < 500) break;
+      }
       if (!r.ok) throw new Error(`workday ${tenant} ${r.status}`);
       const j = await r.json();
       if (offset === 0) total = j.total || 0;
