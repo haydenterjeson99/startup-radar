@@ -184,14 +184,14 @@ row in the Job Database and posts the full list here. The worker does the
 deterministic part each night, and the routine only judges what survives:
 
 - **Read.** Every Greenhouse, Lever and Ashby board in `sourcing_boards`,
-  plus each Getro network board searched for 13 terms (revenue, revops,
+  plus each Getro network board searched for 13 standard terms (revenue, revops,
   sales operations, GTM, business operations, bizops, operations, CRM,
-  HubSpot, Salesforce, commercial, chief of staff, strategy). Boards whose
+  HubSpot, Salesforce, commercial, chief of staff, strategy). Spare slots rotate through ten focused searches for sales, partner, capture, proposal and GTM roles. Boards whose
   company is Watching, Match found or Not interested in the Job Database are
   skipped, and so is any board the monitor already reads. A 404 adds one to
   the board's `misses`; at 3 the board is no longer read.
 - **Filter.** The monitor's `judge` (title filter only, no experience-fit
-  wide mode), then: postings older than 45 days, stated pay that tops out
+  wide mode), then: postings older than 90 days, stated pay that tops out
   below $100K (board pay, Getro pay, or a "$X-$Y" range in the text), and
   roles already in the Job Database by URL (no query, `#` or trailing slash)
   or by Name `<Title> @ <Company>`.
