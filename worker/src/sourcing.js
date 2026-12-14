@@ -30,7 +30,7 @@ const DAY = 24 * 3600 * 1000;
 export const PER_SLICE = 40;
 export const SLICES = 17;
 const BUDGET = 45;
-const MAX_AGE_DAYS = 45;
+const MAX_AGE_DAYS = 90;
 const PAY_FLOOR = 100000;
 export const GETRO_TERMS = ['revenue', 'revops', 'sales operations', 'GTM', 'business operations', 'bizops', 'operations',
   'CRM', 'HubSpot', 'Salesforce', 'commercial', 'chief of staff', 'strategy'];
@@ -220,6 +220,18 @@ async function units(env, known) {
     if (b.ats === 'getro') GETRO_TERMS.forEach((term, i) => out.push({ b, term, first: i === 0 }));
     else out.push({ b, first: true });
   }
+  // Rotate focused queries through spare request slots after all standard reads.
+  const networks = boards.filter(b => b.ats === 'getro');
+  const terms = ['channel operations', 'partner operations', 'capture operations', 'pursuit',
+    'proposal enablement', 'GTM program', 'sales productivity', 'business development operations',
+    'sales planning', 'sales operations business partner'];
+  const total = terms.length * networks.length;
+  const count = Math.min(total, Math.max(0, SLICES * PER_SLICE - out.length));
+  const day = Math.floor(Date.now() / DAY);
+  for (let i = 0; i < count; i++) {
+    const slot = (day * count + i) % total;
+    out.push({ b: networks[slot % networks.length], term: terms[Math.floor(slot / networks.length)], first: false });
+  }
   out.skipped = skipped;
   out.boardCount = boards.length - skipped.length;
   return out;
@@ -258,7 +270,7 @@ export async function sourcingSlice(env, slice, { dryRun = false } = {}) {
   const prior = new Map((await all(env, 'SELECT key, status FROM sourcing_candidates')).map(r => [r.key, r.status]));
   const out = { slice, units: mine.length, totalUnits: work.length, boards: 0, postings: 0, passed: 0, old: 0, lowPay: 0, known: 0, skippedCompany: 0, fresh: 0, seenAgain: 0, failed: [], candidates: [] };
   const stmts = [], done = new Set();
-  const cutoff = now - MAX_AGE_DAYS * DAY;
+  const cutoff = Math.floor(now / DAY) * DAY - MAX_AGE_DAYS * DAY;
 
   for (let i = 0; i < mine.length; i++) {
     const u = mine[i], b = u.b, r = results[i];
