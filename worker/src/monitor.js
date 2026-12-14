@@ -47,12 +47,12 @@ const slug = s => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^
    titles added 2026-11-25 after Hayden called the Sierra RFP Strategy &
    Operations Analyst role a great fit. The broad ROLE_GTM list
    (sales, AE, CS…) is deliberately not used. */
-export const ROLE_EXTRA = /\b(strategy\s*(&|and)\s*operations|revenue strategy|revenue systems|business systems|sales systems|gtm engineer(ing)?|go[- ]to[- ]market engineer(ing)?|rf[pix]s?|rfp response|proposals? (manager|management|operations|ops|analyst|specialist|strategist|strategy|lead|desk)|bids? (and|&) proposals?|bid (manager|management|desk|operations|strategy))\b/i;
+export const ROLE_EXTRA = /\b(strategy\s*(&|and)\s*operations|(channel|partners?|capture|business development|crm|gtm)[ -](operations|ops)|pursuits? (manager|management|lead|specialist)|proposals? enablement|(gtm|go[- ]to[- ]market) programs? (manager|management|lead)|sales productivity|sales planning analyst|revenue strategy|revenue systems|business systems|sales systems|gtm engineer(ing)?|go[- ]to[- ]market engineer(ing)?|rf[pix]s?|rfp response|proposals? (manager|management|operations|ops|analyst|specialist|strategist|strategy|lead|desk)|bids? (and|&) proposals?|bid (manager|management|desk|operations|strategy))\b/i;
 /* Engineering, product and workplace roles that ride in on "GTM systems"
    or "business operations". GTM engineer titles are always kept. */
 export const ROLE_EXCLUDE_MONITOR = /\b((software|data|devops|agentops|analytics|ml|machine learning|security|infrastructure|platform|backend|front[- ]?end|full[- ]?stack|site reliability) engineer(ing)?|product manager|workplace)\b/i;
 const GTM_ENG = /\b(gtm|go[- ]to[- ]market)( systems)? engineer(ing)?\b/i;
-export const titlePasses = t => (ROLE_CORE.test(t) || ROLE_EXTRA.test(t)) && !ROLE_EXCLUDE.test(t) && (GTM_ENG.test(t) || !ROLE_EXCLUDE_MONITOR.test(t));
+export const titlePasses = t => !/\b(commercial excellence|pricing (operations|ops))\b/i.test(t) && (ROLE_CORE.test(t) || ROLE_EXTRA.test(t)) && !ROLE_EXCLUDE.test(t) && (GTM_ENG.test(t) || !ROLE_EXCLUDE_MONITOR.test(t));
 
 /* Experience fit (Hayden, 2026-12-02): "if the job title is not a direct
    fit but the expierence is then I should see the role." Company rows with
@@ -128,7 +128,7 @@ export function judge(p, { wide = false } = {}) {
   // Remote | EU", 2026-12-02). Read the top of the posting before trusting it.
   if (workLoc === 'Remote' && p.text && NON_US_REMOTE.test(p.text.slice(0, 400)) && !US_REMOTE.test(p.text.slice(0, 400))) workLoc = null;
   // New York roles at any level below Head pass here; fit scoring keeps
-  // them only when they score Perfect (Hayden, 2026-11-17).
+  // only Strong or Perfect matches for now (2026-12-14).
   const lOk = workLoc === 'Bay Area' || workLoc === 'Remote' || (workLoc === 'New York' && level !== 'Head or Director');
   let why = null;
   if (tOk && !lOk) why = workLoc === 'New York' ? `New York but level is ${level}` : `location: ${p.location || 'none'}`;
