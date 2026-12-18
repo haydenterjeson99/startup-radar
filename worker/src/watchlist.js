@@ -105,7 +105,8 @@ export function detectAts(url) {
   ];
   for (const [re, ats] of m) {
     const hit = url.match(re);
-    if (hit && hit[1] !== 'embed') return { ats, slug: decodeURIComponent(hit[1]) };
+    // "v1" comes from a bare https://boards-api.greenhouse.io/v1/boards/ in page code (Formic).
+    if (hit && hit[1] !== 'embed' && !(ats === 'greenhouse' && hit[1] === 'v1')) return { ats, slug: decodeURIComponent(hit[1]) };
   }
   // Workday: https://<tenant>.<wdN>.myworkdayjobs.com/[en-US/]<site>
   const wd = url.match(/https?:\/\/([a-z0-9-]+\.wd\d+)\.myworkdayjobs\.com\/(?:[a-z]{2}-[A-Z]{2}\/)?([A-Za-z0-9_-]+)/);
@@ -128,6 +129,15 @@ export async function sniffAts(pageUrl) {
 }
 
 const UA = { 'User-Agent': 'Mozilla/5.0 (compatible; startup-radar/2.0)' };
+
+/** Fetch, waiting and trying again when a board answers 429 or 5xx. */
+export async function fetchRetry(url, init, waits) {
+  for (let i = 0; ; i++) {
+    const r = await fetch(url, init);
+    if ((r.status !== 429 && r.status < 500) || i >= waits.length) return r;
+    await new Promise(ok => setTimeout(ok, waits[i]));
+  }
+}
 
 /** Normalised postings for one company: {id,title,location,dept,url,remote,postedAt}.
     With { details: true } (used only by the private job monitor) each
@@ -171,7 +181,7 @@ export async function fetchJobs(ats, slug, { details = false, keep = null } = {}
     }));
   }
   if (ats === 'workable') {
-    const r = await fetch(`https://apply.workable.com/api/v1/widget/accounts/${slug}`, { headers: UA });
+    const r = await fetchRetry(`https://apply.workable.com/api/v1/widget/accounts/${slug}`, { headers: UA }, [5000]);
     if (!r.ok) throw new Error(`workable ${slug} ${r.status}`);
     const j = await r.json();
     return (j.jobs || []).map(p => ({
@@ -247,13 +257,8 @@ export async function fetchJobs(ats, slug, { details = false, keep = null } = {}
     const posts = [];
     for (let offset = 0, total = Infinity; offset < total && offset < 200; offset += 20) {
       // Workday answers bursts with 429; wait and try again twice before failing the board.
-      let r;
-      for (let attempt = 0; attempt < 3; attempt++) {
-        if (attempt) await new Promise(ok => setTimeout(ok, attempt * 4000));
-        r = await fetch(`${base}/jobs`, { method: 'POST', headers: { ...UA, 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({ appliedFacets: {}, limit: 20, offset, searchText: '' }) });
-        if (r.status !== 429 && r.status < 500) break;
-      }
+      const r = await fetchRetry(`${base}/jobs`, { method: 'POST', headers: { ...UA, 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ appliedFacets: {}, limit: 20, offset, searchText: '' }) }, [4000, 8000]);
       if (!r.ok) throw new Error(`workday ${tenant} ${r.status}`);
       const j = await r.json();
       if (offset === 0) total = j.total || 0;

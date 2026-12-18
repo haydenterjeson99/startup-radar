@@ -13,6 +13,9 @@
      checkA–H  read up to 40 one-request job boards each (320 in all)
      checkI–J  read up to 12 heavy boards each (Workday, Gem, Rippling,
                Dover, Comeet); every check queues Notion writes
+     retry   run any sync or check stage that left no record tonight,
+             then read again the boards that failed for a passing reason
+             (rate limit, 5xx, timeout); with nothing to do, it writes
      write   drain the Notion write queue (carries over nightly)
 
    Shadow test (from 2026-12-03): Notion gets title-filter matches only.
@@ -381,8 +384,9 @@ async function boardsFor(env, slice) {
   // slices 8–9 (I–J), 12 each, so they can't push a slice past the
   // request cap. Raised from 4 + 1 slices on 2026-12-02, when all 160
   // light places were full and one heavy board (Wisk) went unread.
-  const light = [...cos.filter(c => !HEAVY_ATS.has(c.ats)), ...extra];
-  const heavy = cos.filter(c => HEAVY_ATS.has(c.ats));
+  const lightCos = cos.filter(c => !HEAVY_ATS.has(c.ats));
+  const light = [...lightCos, ...rotate(extra, LIGHT_SLICES * PER_CHECK - lightCos.length)];
+  const heavy = rotate(cos.filter(c => HEAVY_ATS.has(c.ats)), HEAVY_SLICES * HEAVY_PER);
   const h = slice - LIGHT_SLICES;
   const boards = h < 0 ? light.slice(slice * PER_CHECK, (slice + 1) * PER_CHECK) : h < HEAVY_SLICES ? heavy.slice(h * HEAVY_PER, (h + 1) * HEAVY_PER) : [];
   boards.total = light.length;
@@ -394,6 +398,17 @@ async function boardsFor(env, slice) {
 export const LIGHT_SLICES = 8;
 const HEAVY_SLICES = 2;
 const HEAVY_PER = 12;
+
+/** When a list is longer than the places a night has, start further along
+    it each day, so the same boards at the end are not left out every night. */
+export function rotate(list, places, day = Math.floor(Date.now() / DAY)) {
+  if (places <= 0 || list.length <= places) return list;
+  const from = (day * places) % list.length;
+  return [...list.slice(from), ...list.slice(0, from)];
+}
+
+/** A failure that says nothing about whether the board still exists. */
+export const isPassing = error => !/ (400|401|403|404|410)$/.test(String(error || ''));
 
 export async function checkBoards(env, boards, { dryRun = false } = {}) {
   const now = Date.now(), day = today();
@@ -415,11 +430,13 @@ export async function checkBoards(env, boards, { dryRun = false } = {}) {
     const b = boards[i], r = results[i];
     const board = `${b.ats}:${b.slug}`;
     if (r.status !== 'fulfilled') {
-      out.failed.push({ name: b.name || board, error: r.reason?.message });
+      const passing = isPassing(r.reason?.message);
+      out.failed.push({ name: b.name || board, error: r.reason?.message, board, pageId: b.page_id, passing });
       if (!dryRun && b.page_id) {
-        const fails = (b.fails || 0) + 1;
+        // A rate limit or an outage is not a missing board, so it never counts toward Manual check.
+        const fails = (b.fails || 0) + (passing ? 0 : 1);
         stmts.push(env.DB.prepare('UPDATE monitor_companies SET fails=?, last_error=? WHERE page_id=?').bind(fails, String(r.reason?.message).slice(0, 200), b.page_id));
-        if (fails >= 3) {
+        if (!passing && fails >= 3) {
           stmts.push(env.DB.prepare(`UPDATE monitor_companies SET status='Manual check', note='board failed 3 nights running' WHERE page_id=?`).bind(b.page_id));
           stmts.push(...enqueue(env, 'company', b.page_id, { 'Monitor Status': 'Manual check' }));
         }
@@ -479,6 +496,8 @@ export async function checkBoards(env, boards, { dryRun = false } = {}) {
           workable: b.ats === 'workable' ? { slug: b.slug, code: (p.id || '').split(':').pop() } : null,
           detail: !p.text && p.ref ? { ats: b.ats, slug: b.slug, ref: p.ref } : null,
         }));
+        // Two company rows can share a board; the second one updates this role instead of inserting it again.
+        existing[key] = { key, board, status: 'Open', clipped: 0, gone: 0 };
         out.newRoles++;
       } else {
         stmts.push(env.DB.prepare('UPDATE monitor_roles SET last_seen=?, missed=0 WHERE key=?').bind(now, key));
@@ -722,8 +741,70 @@ export const MONITOR_STAGES = {
   monitorCheckH: env => stageCheck(env, 7),
   monitorCheckI: env => stageCheck(env, 8),
   monitorCheckJ: env => stageCheck(env, 9),
+  monitorRetry:  env => stageRetry(env),
   monitorWrite:  env => stageWrite(env),
 };
+
+/* ---------- retry: missed stages and boards that failed in passing ---------- */
+
+const CHECKS = 'ABCDEFGHIJ'.split('').map(x => `monitorCheck${x}`);
+const RETRY_REQUESTS = 42;
+
+/** What a retry slot should do, from tonight's stage records: the first
+    stage with no finished run, else the failed boards that fit one
+    invocation's request cap. */
+export function retryPlan(records, since) {
+  const ran = n => records[n]?.at >= since && records[n].ok !== false;
+  const missed = ['monitorSync', ...CHECKS].find(n => !ran(n) && !(records[n]?.retriedAt >= since));
+  if (missed) return { stage: missed, boards: [] };
+  // Boards tried least often go first, so one stuck board cannot hold up the rest.
+  const all = CHECKS.filter(ran).flatMap(stage => (records[stage].failed || [])
+    .filter(f => f.passing && f.board).map(f => ({ ...f, stage }))).sort((a, b) => (a.retries || 0) - (b.retries || 0));
+  const boards = [];
+  let cost = 0;
+  for (const f of all) {
+    const ats = f.board.split(':')[0];
+    const c = ats === 'workday' ? 18 : HEAVY_ATS.has(ats) ? 9 : 2;   // Workday: up to 10 pages and 8 postings
+    if (cost + c > RETRY_REQUESTS) continue;
+    cost += c; boards.push(f);
+  }
+  return { stage: null, boards };
+}
+
+const saveRecord = (env, name, rec) => env.DB.prepare('INSERT INTO meta (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
+  .bind(`monitor:${name}`, JSON.stringify(rec)).run();
+
+export async function stageRetry(env) {
+  const since = new Date().setUTCHours(8, 25, 0, 0);
+  const records = {};
+  for (const r of await all(env, `SELECT key, value FROM meta WHERE key LIKE 'monitor:monitor%'`)) records[r.key.slice(8)] = JSON.parse(r.value);
+  const plan = retryPlan(records, since);
+  if (plan.stage) {
+    // Mark the try first: if the stage is cut off again, the next slot moves on.
+    await saveRecord(env, plan.stage, { ...(records[plan.stage] || { ok: false, at: 0 }), retriedAt: Date.now() });
+    const r = await runMonitorStage(env, plan.stage);
+    return { ran: plan.stage, newRoles: r.newRoles, closed: r.closed };
+  }
+  if (!plan.boards.length) return { ran: 'monitorWrite', ...(await runMonitorStage(env, 'monitorWrite')), failed: [] };
+
+  const rows = Object.fromEntries((await all(env, 'SELECT * FROM monitor_companies')).map(c => [c.page_id, c]));
+  const boards = plan.boards.map(f => rows[f.pageId]
+    || { page_id: null, name: null, ats: f.board.split(':')[0], slug: f.board.split(':').slice(1).join(':'), clippedOnly: true });
+  const out = await checkBoards(env, boards);
+  await queueCompanyRollups(env, boards.map(b => b.page_id).filter(Boolean));
+  // Take the boards that answered off their stage's failed list, so the
+  // status feed names only what is still unread.
+  const id = f => f.pageId || f.board;
+  const still = new Map(out.failed.map(f => [id(f), f]));
+  const tried = new Set(plan.boards.map(id));
+  for (const stage of new Set(plan.boards.map(f => f.stage))) {
+    const rec = records[stage];
+    rec.failed = rec.failed.filter(f => !tried.has(id(f)) || still.has(id(f)))
+      .map(f => tried.has(id(f)) ? { ...f, ...still.get(id(f)), retries: (f.retries || 0) + 1 } : f);
+    await saveRecord(env, stage, rec);
+  }
+  return { ran: 'boards', boards: boards.length, checked: out.checked, newRoles: out.newRoles, closed: out.closed };
+}
 
 export async function runMonitorStage(env, name, { only } = {}) {
   const fn = MONITOR_STAGES[name];
@@ -743,8 +824,7 @@ export async function runMonitorStage(env, name, { only } = {}) {
       })()
     : await fn(env);
   const rec = { ok: true, at: started, ms: Date.now() - started, ...r };
-  await env.DB.prepare('INSERT INTO meta (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
-    .bind(`monitor:${name}`, JSON.stringify(rec)).run();
+  await saveRecord(env, name, rec);
   return rec;
 }
 

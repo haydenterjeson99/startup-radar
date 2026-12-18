@@ -156,8 +156,9 @@ const INTEL_AT = { hour: 10, minute: 35 };
    STAGES so /api/refresh and /api/sources never touch it. */
 const MONITOR_BY_MINUTE = {
   8:  { 30: 'monitorSync', 35: 'monitorCheckA', 40: 'monitorCheckB', 45: 'monitorCheckC', 50: 'monitorCheckD', 55: 'monitorCheckE' },
-  9:  { 25: 'monitorCheckF', 30: 'monitorCheckG', 35: 'monitorCheckH', 40: 'monitorCheckI', 45: 'monitorCheckJ', 50: 'monitorWrite', 55: 'monitorWrite' },
-  10: { 0: 'monitorWrite', 5: 'monitorWrite', 10: 'monitorWrite', 15: 'monitorWrite', 20: 'monitorWrite', 25: 'monitorWrite', 30: 'monitorWrite' },
+  9:  { 25: 'monitorCheckF', 30: 'monitorCheckG', 35: 'monitorCheckH', 40: 'monitorCheckI', 45: 'monitorCheckJ', 50: 'monitorRetry', 55: 'monitorRetry' },
+  10: { 0: 'monitorWrite', 5: 'monitorWrite', 10: 'monitorWrite', 15: 'monitorWrite', 20: 'monitorWrite', 25: 'monitorWrite', 30: 'monitorWrite',
+        40: 'monitorRetry', 45: 'monitorRetry', 50: 'monitorWrite', 55: 'monitorWrite' },
 };
 
 /* Role sourcing (sourcing.js): seventeen read slices 07:00–08:20 UTC,
@@ -174,11 +175,11 @@ SOURCING_BY_MINUTE[8][25] = 'sourcingClose';
    with D1 (no passphrase needed):
      INSERT INTO meta (key,value) VALUES ('monitor:manual','{"step":0}')
        ON CONFLICT(key) DO UPDATE SET value=excluded.value;
-   Each two-minute firing then runs the next stage: sync, checkA–J, and
+   Each two-minute firing then runs the next stage: sync, checkA–J, two retries, and
    write until the Notion queue is empty (at most 25 writes). Progress
    and per-stage results stay in meta 'monitor:manual'. */
 const MANUAL_SEQ = ['monitorSync', 'monitorCheckA', 'monitorCheckB', 'monitorCheckC', 'monitorCheckD', 'monitorCheckE',
-                    'monitorCheckF', 'monitorCheckG', 'monitorCheckH', 'monitorCheckI', 'monitorCheckJ'];
+                    'monitorCheckF', 'monitorCheckG', 'monitorCheckH', 'monitorCheckI', 'monitorCheckJ', 'monitorRetry', 'monitorRetry'];
 async function manualMonitorStep(env) {
   const m = await getMeta(env, 'monitor:manual');
   if (!m || m.done || env.MONITOR_ENABLED !== 'all') return false;

@@ -51,11 +51,12 @@ index.html ── GitHub Pages, no build step
                           ├── cron "*/5 7" + "*/5 8", role sourcing (src/sourcing.js):
                           │     07:00–08:20      17 read slices, 40 requests each (boards the routine posts)
                           │     08:25            close rows it made whose posting came down
-                          ├── cron "*/5 8-9" + "0-30/5 10", private job monitor:
+                          ├── cron "*/5 8-10", private job monitor:
                           │     08:30 sync       read the Notion job database
                           │     08:35–09:35      eight board checks, up to 40 one-request boards each (320)
                           │     09:40–09:45      heavy boards: Workday, Gem, Rippling, Dover, Comeet (2 x 12)
-                          │     09:50–10:30      Notion write queue (carries over nightly)
+                          │     09:50, 10:40     retries: missed stages, then boards that were rate limited (two slots each)
+                          │     10:00–10:30      Notion write queue (carries over nightly), again 10:50–10:55
                           │     Title Filter = Experience fit on a company row: every title passes except
                           │     plain non-matches (WIDE_EXCLUDE in monitor.js); fit scoring judges the work
                           └── D1: startup-intel
@@ -144,7 +145,8 @@ matching roles to it. It shares the worker and the board readers
   rows are never deleted. Rows added by hand only ever get Closed.
 - **Limits.** Each stage stays under the free plan's 50 requests; Notion
   writes are paced, retried on 429, and queued across nights. A board that
-  fails 3 nights running is switched to a manual check.
+  is missing (400 to 404, 410) 3 nights running is switched to a manual check.
+  Rate limits, 5xx and timeouts never count; those boards are read again the same night.
 - A separate scheduled Claude task scores fit in Notion; the worker never
   writes those fields.
 - **Sector.** I set Sector (Geospatial or Hard tech) on company rows.

@@ -13,10 +13,9 @@
 
 import { SOURCES_A, SOURCES_B, SECTORS, FUNDING, BAY_AREA, isNoise,
          ROLE_CORE, ROLE_GTM, ROLE_SELLER, ROLE_NON_GTM, ROLE_EXCLUDE, classifyLocation } from './sources.js';
-import { fetchJobs } from './watchlist.js';
+import { fetchJobs, fetchRetry } from './watchlist.js';
 
 const UA = { 'User-Agent': 'Mozilla/5.0 (compatible; startup-radar/2.0; +https://haydenterjeson99.github.io/startup-radar/)' };
-const BROWSER_UA = { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36', 'Accept': 'application/rss+xml, application/xml;q=0.9, */*;q=0.8' };
 const DAY = 24 * 3600 * 1000;
 
 /* ---------- ids: identical to the original front end, so
@@ -74,15 +73,25 @@ export function tagArticle(a) {
 
 /* ---------- stage: feeds ---------- */
 
+/** A publisher's own stories, from a Google News search limited to its site. */
+export async function pullSiteNews(src) {
+  const host = new URL(src.url).hostname.replace(/^www\./, '');
+  // No edge cache: Google answers bursts with 503, and a cached one would defeat the retry.
+  const res = await fetchRetry(sourceUrl({ kind: 'google', query: `site:${host}` }), { headers: UA }, [4000, 8000]);
+  if (!res.ok) throw new Error(`HTTP 403, news search HTTP ${res.status}`);
+  const tail = ` - ${src.source}`;
+  return parseFeed(await res.text(), src).map(a => ({ ...a, title: a.title.endsWith(tail) ? a.title.slice(0, -tail.length) : a.title }));
+}
+
 async function pullSources(env, sources) {
   const now = Date.now();
   const report = [];
   const rows = [];
   const results = await Promise.allSettled(sources.map(async src => {
     let res = await fetch(sourceUrl(src), { headers: UA, cf: { cacheTtl: 300 } });
-    // Some publishers' firewalls refuse the bot user agent from Cloudflare (GeoConnexion: 403).
-    // The retry skips the edge cache so it cannot be served the cached 403.
-    if (res.status === 403 && src.kind === 'rss') res = await fetch(src.url, { headers: BROWSER_UA });
+    // Some publishers' firewalls refuse Cloudflare whatever the user agent (GeoConnexion: 403).
+    // Read that publisher's stories from Google News instead.
+    if (res.status === 403 && src.kind === 'rss') return pullSiteNews(src);
     // Google News rate-limits bursts from Workers with 503; run the same query on Bing instead.
     if (!res.ok && src.kind === 'google') {
       const alt = { ...src, kind: 'bing' };
